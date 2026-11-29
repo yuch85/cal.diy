@@ -304,4 +304,128 @@ describe("schedule handlers", () => {
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
     expect(prismaMock.lessonAssignment.create).not.toHaveBeenCalled();
   });
+
+  it("a CANCELLED occurrence does NOT pin the chronological floor (HELD only)", async () => {
+    const { proposeScheduleHandler } = await import("./schedule.handler");
+    baseFixtures();
+    lessonsFixture = [
+      {
+        id: 10,
+        position: 1,
+        title: "Day 1",
+        assignment: { id: 100, date: new Date("2027-06-01T00:00:00Z"), startTime: dbTime(600), endTime: dbTime(690), status: "CANCELLED" },
+        requiredAttendees: [],
+      },
+      { id: 11, position: 2, title: "Day 2", assignment: null, requiredAttendees: [] },
+    ];
+    prismaMock.phaseSchedulingRound.updateMany.mockResolvedValue({ count: 1 });
+    const r = await proposeScheduleHandler({ ctx, input: { cohortId: 1, phase: "BASIC" } });
+    expect(r.proposal).toHaveLength(1);
+    // The cancelled June occurrence must not force remaining sessions
+    // after it; the lesson takes the first common slot.
+    expect(r.proposal[0].date).toBe("2027-01-05");
+  });
+
+  it("override path: an accepted custom-time proposal can fill a slot at its exact times", async () => {
+    const { confirmScheduleHandler } = await import("./schedule.handler");
+    baseFixtures();
+    prismaMock.phaseTimeProposal.findMany.mockResolvedValue([
+      {
+        id: 42,
+        date: new Date("2027-01-06T00:00:00Z"),
+        startTime: dbTime(13 * 60),
+        endTime: dbTime(14 * 60 + 30),
+      },
+    ]);
+    prismaMock.phaseSchedulingRound.updateMany.mockResolvedValue({ count: 1 });
+    prismaMock.lessonAssignment.deleteMany.mockResolvedValue({ count: 2 });
+    prismaMock.lessonAssignment.create.mockResolvedValue({});
+    const r = await confirmScheduleHandler({
+      ctx,
+      input: {
+        cohortId: 1,
+        phase: "BASIC",
+        slots: [
+          { lessonId: 10, date: "2027-01-05", slot: "AM" },
+          { lessonId: 11, date: "2027-01-06", proposalId: 42 },
+        ],
+      },
+    });
+    expect(r.state).toBe("CONFIRMED");
+    expect(r.assignment[1]).toMatchObject({ lessonId: 11, date: "2027-01-06", startMin: 780, endMin: 870, proposalId: 42 });
+  });
+
+  it("override path: a custom-time slot is rejected when a required observer has not confirmed that proposal", async () => {
+    const { confirmScheduleHandler } = await import("./schedule.handler");
+    baseFixtures();
+    lessonsFixture = [
+      { id: 10, position: 1, title: "Day 1", assignment: null, requiredAttendees: [] },
+      { id: 11, position: 2, title: "Day 2", assignment: null, requiredAttendees: [{ membershipId: 99 }] },
+    ];
+    prismaMock.courseMembership.findMany.mockResolvedValue([{ id: 1 }, { id: 99 }]);
+    prismaMock.phaseAvailability.findMany.mockResolvedValue([
+      { membershipId: 1, date: new Date("2027-01-05T00:00:00Z"), slot: "AM" },
+      { membershipId: 99, date: new Date("2027-01-06T00:00:00Z"), slot: "AM" }, // AM/PM mark is NOT consent to the custom time
+    ]);
+    prismaMock.phaseTimeProposal.findMany.mockResolvedValue([
+      { id: 42, date: new Date("2027-01-06T00:00:00Z"), startTime: dbTime(13 * 60), endTime: dbTime(14 * 60 + 30) },
+    ]);
+    prismaMock.phaseTimeProposalResponse.findMany.mockResolvedValue([]); // observer never answered the proposal
+    await expect(
+      confirmScheduleHandler({
+        ctx,
+        input: {
+          cohortId: 1,
+          phase: "BASIC",
+          slots: [
+            { lessonId: 10, date: "2027-01-05", slot: "AM" },
+            { lessonId: 11, date: "2027-01-06", proposalId: 42 },
+          ],
+        },
+      })
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(prismaMock.lessonAssignment.create).not.toHaveBeenCalled();
+  });
+
+  it("override path: same-day AM/PM + custom-time combination works under allowSameDay without bypassing consent", async () => {
+    const { confirmScheduleHandler } = await import("./schedule.handler");
+    baseFixtures();
+    prismaMock.phaseAvailability.findMany.mockResolvedValue([
+      { membershipId: 1, date: new Date("2027-01-05T00:00:00Z"), slot: "AM" },
+    ]);
+    prismaMock.phaseTimeProposal.findMany.mockResolvedValue([
+      { id: 42, date: new Date("2027-01-05T00:00:00Z"), startTime: dbTime(13 * 60), endTime: dbTime(14 * 60 + 30) },
+    ]);
+    prismaMock.phaseSchedulingRound.updateMany.mockResolvedValue({ count: 1 });
+    prismaMock.lessonAssignment.deleteMany.mockResolvedValue({ count: 2 });
+    prismaMock.lessonAssignment.create.mockResolvedValue({});
+    // Without allowSameDay: rejected.
+    await expect(
+      confirmScheduleHandler({
+        ctx,
+        input: {
+          cohortId: 1,
+          phase: "BASIC",
+          slots: [
+            { lessonId: 10, date: "2027-01-05", slot: "AM" },
+            { lessonId: 11, date: "2027-01-05", proposalId: 42 },
+          ],
+        },
+      })
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    // With allowSameDay: accepted, custom times preserved.
+    const ok = await confirmScheduleHandler({
+      ctx,
+      input: {
+        cohortId: 1,
+        phase: "BASIC",
+        allowSameDay: true,
+        slots: [
+          { lessonId: 10, date: "2027-01-05", slot: "AM" },
+          { lessonId: 11, date: "2027-01-05", proposalId: 42 },
+        ],
+      },
+    });
+    expect(ok.assignment[1]).toMatchObject({ startMin: 780, endMin: 870, proposalId: 42 });
+  });
 });

@@ -45,11 +45,21 @@ export const ZConfirmScheduleInputSchema = z.object({
   // feasible for that lesson's required observers.
   slots: z
     .array(
-      z.object({
-        lessonId: z.number().int(),
-        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-        slot: z.enum(["AM", "PM"]),
-      })
+      z
+        .object({
+          lessonId: z.number().int(),
+          date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+          // Standard block, OR an accepted custom-time proposal at its
+          // exact time (never both). A proposal entry keeps its consent
+          // chain: required observers must have confirmed THAT proposal,
+          // and it is schedulable only because every compulsory attendee
+          // already confirmed the exact time.
+          slot: z.enum(["AM", "PM"]).optional(),
+          proposalId: z.number().int().optional(),
+        })
+        .refine((s) => (s.slot == null) !== (s.proposalId == null), {
+          message: "Give exactly one of slot (AM/PM) or proposalId (accepted custom-time proposal)",
+        })
     )
     .optional(),
   // Required when slots places two sessions on the same date; makes the

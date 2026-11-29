@@ -43,7 +43,12 @@ async function splitHeldLessons(cohortId: number, phase: "BASIC" | "ADVANCED", d
   });
   type WithAssignment = (typeof lessons)[number] & { assignment: NonNullable<(typeof lessons)[number]["assignment"]> };
   const hasAssignment = (l: (typeof lessons)[number]): l is WithAssignment => l.assignment !== null;
-  const held = lessons.filter(hasAssignment).filter((l) => l.assignment.status !== "SCHEDULED");
+  // History = HELD + CANCELLED rows: both survive every re-flow. But
+  // only actually-DELIVERED (HELD) sessions pin the chronological floor
+  // and occupy real time (review finding, 29 Nov 2026): a cancelled
+  // occurrence implies no completed teaching and frees its slot.
+  const history = lessons.filter(hasAssignment).filter((l) => l.assignment.status !== "SCHEDULED");
+  const held = history.filter((l) => l.assignment.status === "HELD");
   const remaining = lessons.filter((l) => !hasAssignment(l) || l.assignment.status === "SCHEDULED");
   let lastHeldOrder = "";
   for (const l of held) {
@@ -57,14 +62,12 @@ async function splitHeldLessons(cohortId: number, phase: "BASIC" | "ADVANCED", d
   const minOrder = lastHeldOrder > floor ? lastHeldOrder : floor;
   // Only actually-delivered (HELD) sessions occupy real time; a
   // cancelled session's slot is free to reuse.
-  const busy: BusyInterval[] = held
-    .filter((l) => l.assignment.status === "HELD")
-    .map((l) => ({
-      date: l.assignment.date.toISOString().slice(0, 10),
-      startMin: l.assignment.startTime.getUTCHours() * 60 + l.assignment.startTime.getUTCMinutes(),
-      endMin: l.assignment.endTime.getUTCHours() * 60 + l.assignment.endTime.getUTCMinutes(),
-    }));
-  return { lessons, held, remaining, lastHeldOrder, minOrder, busy };
+  const busy: BusyInterval[] = held.map((l) => ({
+    date: l.assignment.date.toISOString().slice(0, 10),
+    startMin: l.assignment.startTime.getUTCHours() * 60 + l.assignment.startTime.getUTCMinutes(),
+    endMin: l.assignment.endTime.getUTCHours() * 60 + l.assignment.endTime.getUTCMinutes(),
+  }));
+  return { lessons, history, held, remaining, lastHeldOrder, minOrder, busy };
 }
 
 // The app's default proposal: X common slots on separate days, in
@@ -174,6 +177,26 @@ export const confirmScheduleHandler = async ({ ctx, input }: Ctx & { input: TCon
           set.add(key);
           observerMarks.set(r.membershipId, set);
         }
+        // Required-observer consent to a specific custom-time proposal
+        // (an AM/PM tick never counts, and the override must not bypass
+        // it - review finding, 29 Nov 2026).
+        const proposalYesRows = observerIds.length
+          ? await db.phaseTimeProposalResponse.findMany({
+              where: {
+                membershipId: { in: observerIds },
+                available: true,
+                proposal: { cohortId: input.cohortId, phase: input.phase, state: "ACCEPTED" },
+              },
+              select: { membershipId: true, proposalId: true },
+            })
+          : [];
+        const observerProposalYes = new Map<number, Set<number>>();
+        for (const r of proposalYesRows) {
+          const set = observerProposalYes.get(r.membershipId) ?? new Set<number>();
+          set.add(r.proposalId);
+          observerProposalYes.set(r.membershipId, set);
+        }
+        const poolByProposal = new Map(pool.filter((e) => e.proposalId != null).map((e) => [e.proposalId!, e]));
 
         const byPosition = remaining.map((l) => ({ lesson: l, slot: input.slots!.find((s) => s.lessonId === l.id)! }));
         const dates = new Set<string>();
@@ -181,7 +204,28 @@ export const confirmScheduleHandler = async ({ ctx, input }: Ctx & { input: TCon
         let prevOrder = minOrder;
         result = [];
         for (const { lesson, slot } of byPosition) {
-          const minutes = SLOT_MINUTES[slot.slot];
+          const label = `Lesson ${lesson.position} (${lesson.title})`;
+          let minutes: { startMin: number; endMin: number };
+          let proposalId: number | undefined;
+          if (slot.proposalId != null) {
+            const entry = poolByProposal.get(slot.proposalId);
+            if (!entry || entry.date !== slot.date) {
+              throw new TRPCError({
+                code: "BAD_REQUEST",
+                message: `${label}: proposal ${slot.proposalId} is not an accepted custom-time proposal of the current round on ${slot.date}`,
+              });
+            }
+            minutes = { startMin: entry.startMin, endMin: entry.endMin };
+            proposalId = entry.proposalId;
+          } else {
+            minutes = SLOT_MINUTES[slot.slot!];
+            if (!poolKeys.has(`${slot.date}#${slot.slot}#`)) {
+              throw new TRPCError({
+                code: "BAD_REQUEST",
+                message: `${label}: ${slot.date} ${slot.slot} is not a common slot for all compulsory attendees`,
+              });
+            }
+          }
           const orderKey = `${slot.date} ${String(minutes.startMin).padStart(4, "0")}`;
           if (orderKey <= prevOrder) {
             throw new TRPCError({
@@ -190,12 +234,6 @@ export const confirmScheduleHandler = async ({ ctx, input }: Ctx & { input: TCon
             });
           }
           prevOrder = orderKey;
-          if (!poolKeys.has(`${slot.date}#${slot.slot}#`)) {
-            throw new TRPCError({
-              code: "BAD_REQUEST",
-              message: `Lesson ${lesson.position} (${lesson.title}): ${slot.date} ${slot.slot} is not a common slot for all compulsory attendees`,
-            });
-          }
           if (!input.allowSameDay && dates.has(slot.date)) {
             throw new TRPCError({
               code: "BAD_REQUEST",
@@ -204,25 +242,30 @@ export const confirmScheduleHandler = async ({ ctx, input }: Ctx & { input: TCon
           }
           dates.add(slot.date);
           const candidate = { date: slot.date, ...minutes };
-          checkBusy(candidate, `Lesson ${lesson.position} (${lesson.title})`);
+          checkBusy(candidate, label);
           const clash = chosen.find((c) => c.date === slot.date && intervalsOverlap(c, candidate));
           if (clash) {
             throw new TRPCError({
               code: "BAD_REQUEST",
-              message: `Lesson ${lesson.position} (${lesson.title}): overlaps another override slot on ${slot.date}`,
+              message: `${label}: overlaps another override slot on ${slot.date}`,
             });
           }
           chosen.push(candidate);
           const feasible = lesson.requiredAttendees.every((r) =>
-            observerMarks.get(r.membershipId)?.has(`${slot.date}#${slot.slot}`)
+            proposalId != null
+              ? observerProposalYes.get(r.membershipId)?.has(proposalId)
+              : observerMarks.get(r.membershipId)?.has(`${slot.date}#${slot.slot}`)
           );
           if (!feasible) {
             throw new TRPCError({
               code: "BAD_REQUEST",
-              message: `Lesson ${lesson.position} (${lesson.title}): a required observer is not available at ${slot.date} ${slot.slot}`,
+              message:
+                proposalId != null
+                  ? `${label}: a required observer has not confirmed proposal ${proposalId} at its exact time`
+                  : `${label}: a required observer is not available at ${slot.date} ${slot.slot}`,
             });
           }
-          result.push({ lessonId: lesson.id, date: slot.date, slot: slot.slot, ...minutes });
+          result.push({ lessonId: lesson.id, date: slot.date, slot: slot.slot ?? null, ...minutes, proposalId });
         }
       } else {
         if (!input.proposalHash) {
