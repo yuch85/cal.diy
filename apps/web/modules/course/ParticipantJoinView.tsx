@@ -184,6 +184,13 @@ export default function ParticipantJoinView({ token }: { token: string }) {
           <h2 className={styles.sectionTitle}>Your sessions</h2>
           <hr className={styles.hairline} />
           {d.scheduled.length === 0 && <p className={styles.muted}>No sessions scheduled yet.</p>}
+          {d.scheduled.length > 0 && (
+            <p className={styles.muted}>
+              <a href={`/course/join/${encodeURIComponent(token)}/calendar.ics`} download="course-calendar.ics">
+                Add to your calendar (.ics)
+              </a>
+            </p>
+          )}
           {d.scheduled.map((l) => (
             <div className={styles.sessionRow} key={l.lessonId}>
               <span>
