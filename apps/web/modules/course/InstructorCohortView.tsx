@@ -135,7 +135,14 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
     if (!lessonEdit) return;
     setMessage(null);
     const length = Number(lessonEdit.length);
-    if (!lessonEdit.title.trim() || !Number.isInteger(length)) return;
+    if (!lessonEdit.title.trim()) {
+      setMessage("Give the lesson a title.");
+      return;
+    }
+    if (!Number.isInteger(length) || length < 5 || length > 1440) {
+      setMessage("Length must be a whole number of minutes from 5 to 1440.");
+      return;
+    }
     try {
       await updateLesson.mutateAsync({ lessonId: lessonEdit.id, title: lessonEdit.title.trim(), length });
       setLessonEdit(null);
