@@ -9,7 +9,11 @@ const { proposeTimeHandler } = await import(`${SRC}/packages/trpc/server/routers
 
 const C = "/tmp/caldiy-review/packages/trpc/server/routers/viewer/course";
 const ctx = { user: { id: 0 } } as any;
-const ok = (name: string, cond: boolean, detail = "") => console.log(`${cond ? "PASS" : "FAIL"} | ${name}${detail ? " | " + detail : ""}`);
+let failures = 0;
+const ok = (name: string, cond: boolean, detail = "") => {
+  if (!cond) failures++;
+  console.log(`${cond ? "PASS" : "FAIL"} | ${name}${detail ? " | " + detail : ""}`);
+};
 
 function weekdays(n: number, skip = 0): string[] {
   const out: string[] = [];
@@ -91,17 +95,19 @@ async function main() {
   const p3 = await proposeScheduleHandler({ ctx, input: { cohortId: COHORT, phase: "BASIC" } });
   const FIXED = process.env.EXPECT_FIXED === "true";
   const usesExcluded = p3.proposal.some((a) => a.date === ds[0]);
-  console.log(`${FIXED ? (usesExcluded ? "FAIL" : "PASS") : usesExcluded ? "BUG-REPRODUCED" : "BOUNDED"} | C1 solver ${usesExcluded ? "still schedules" : "does not schedule"} on offered-excluded date ${ds[0]} (marks predate the set)`);
+  if (FIXED) ok("C1 solver does not schedule on offered-excluded date (marks predate the set)", !usesExcluded, usesExcluded ? `still schedules ${ds[0]}` : ds[0]);
+  else console.log(`${usesExcluded ? "BUG-REPRODUCED" : "BOUNDED"} | C1 solver ${usesExcluded ? "still schedules" : "does not schedule"} on offered-excluded date ${ds[0]} (marks predate the set)`);
   let pt: any = null;
   try { pt = await proposeTimeHandler({ ctx, input: { cohortId: COHORT, phase: "BASIC", date: ds[0], startTime: "13:00", endTime: "14:30" } }); } catch (e: any) { pt = e; }
-  console.log(`${FIXED ? (pt && !pt.code ? "FAIL" : "PASS") : pt && !pt.code ? "GAP" : "GATED"} | C2 proposeTime on non-offered date: ${pt?.code ?? "accepted (proposal id " + pt?.id + ")"}`);
+  if (FIXED) ok("C2 proposeTime on non-offered date rejected", !(pt && !pt.code), pt?.code ?? `accepted (proposal id ${pt?.id})`);
+  else console.log(`${pt && !pt.code ? "GAP" : "GATED"} | C2 proposeTime on non-offered date: ${pt?.code ?? "accepted (proposal id " + pt?.id + ")"}`);
 
   // D: held survives re-flow; future CANCELLED does not pin floor (real DB)
   const cD = await confirmScheduleHandler({ ctx, input: { cohortId: COHORT, phase: "BASIC", proposalHash: p3.proposalHash } }).catch((e) => e);
   const offeredSet = new Set(ds.slice(1));
   const outside = p3.proposal.filter((a: any) => !offeredSet.has(a.date)).map((a: any) => a.date);
   const d0code = (cD as any)?.code;
-  console.log(`${d0code || outside.length ? "FAIL" : "PASS"} | D0 confirm after offered change: ${d0code ?? "CONFIRMED"}; confirmed proposal dates outside offered set: ${outside.length ? outside.join(",") : "none"}`);
+  ok("D0 confirm after offered change lands inside offered set", !d0code && outside.length === 0, `${d0code ?? "CONFIRMED"}; outside: ${outside.length ? outside.join(",") : "none"}`);
   const l1 = await prisma.courseLesson.findFirst({ where: { cohortId: COHORT, position: 1 } });
   await setAssignmentStatusHandler({ ctx, input: { lessonId: l1!.id, status: "HELD" } });
   const heldRow = await prisma.lessonAssignment.findUnique({ where: { lessonId: l1!.id } });
@@ -121,6 +127,8 @@ async function main() {
 
   const tables = await prisma.$queryRawUnsafe<any[]>("SELECT count(*)::int AS n FROM \"PhaseOfferedDate\"");
   console.log(`INFO | PhaseOfferedDate rows: ${tables[0].n}`);
+  console.log(`RESULT proof.ts: ${failures} failure(s)`);
+  if (failures > 0) process.exitCode = 1;
   await prisma.$disconnect();
 }
 main().catch((e) => { console.error("PROOF-ERROR", e); process.exit(1); });

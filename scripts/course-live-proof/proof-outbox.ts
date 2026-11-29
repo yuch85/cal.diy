@@ -13,8 +13,11 @@ const { requestRescheduleHandler } = await import(`${SRC}/packages/trpc/server/r
 const { setOfferedDatesHandler } = await import(`${SRC}/packages/trpc/server/routers/viewer/course/cohorts/setOfferedDates.handler`);
 
 const ctx = { user: { id: 0 } } as any;
-const ok = (name: string, cond: boolean, detail = "") =>
+let failures = 0;
+const ok = (name: string, cond: boolean, detail = "") => {
+  if (!cond) failures++;
   console.log(`${cond ? "PASS" : "FAIL"} | ${name}${detail ? " | " + detail : ""}`);
+};
 
 function weekdays(n: number): string[] {
   const out: string[] = [];
@@ -135,5 +138,7 @@ async function main() {
   const after = await prisma.courseOutboxNotice.count({ where: { roundId: round.id } });
   ok("O5 confirm-after-confirm CONFLICT, outbox count unchanged", dup?.code === "CONFLICT" && before === after, `err=${dup?.code} rows ${before}->${after}`);
   console.log("INFO | outbox rows by kind:", JSON.stringify(await prisma.courseOutboxNotice.groupBy({ by: ["kind"], _count: true })));
+  console.log(`RESULT proof-outbox.ts: ${failures} failure(s)`);
+  if (failures > 0) process.exitCode = 1;
 }
 void main().finally(() => prisma.$disconnect());
