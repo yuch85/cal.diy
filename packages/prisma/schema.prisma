@@ -2948,7 +2948,10 @@ model CourseCohort {
 // (YC, 29 Nov 2026: phase-wide availability over the dates the course
 // offers; a computed default window never replaces this). Working days
 // only. Participants mark availability within these dates; the solver's
-// pool is mark-derived, so the offered set bounds what can be proposed.
+// pool filters on this set when defined (computeCommonPool), so marks,
+// accepted custom-time proposals and the confirm-time recompute are all
+// bounded by it. A defined set is never empty (setOfferedDates rejects
+// empty; clear: true explicitly removes the set).
 model PhaseOfferedDate {
   id       Int          @id @default(autoincrement())
   cohort   CourseCohort @relation(fields: [cohortId], references: [id], onDelete: Cascade)

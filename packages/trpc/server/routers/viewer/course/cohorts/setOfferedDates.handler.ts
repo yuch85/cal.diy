@@ -23,15 +23,15 @@ type Ctx = {
 export const setOfferedDatesHandler = async ({ ctx, input }: Ctx & { input: TSetOfferedDatesInputSchema }) => {
   await requireInstructor(input.cohortId, ctx.user.id);
   const round = await getOrCreateRound(input.cohortId, input.phase);
-  if (round.state === "CONFIRMED" || round.state === "CANCELLED") {
+  if (!input.clear && (!input.dates || input.dates.length === 0)) {
     throw new TRPCError({
       code: "BAD_REQUEST",
-      message: `Cannot change offered dates while the round is ${round.state}; request a reschedule first`,
+      message: "Provide dates (non-empty) to define the offered set, or clear: true to remove it",
     });
   }
   const now = await nowInCohort(input.cohortId);
   const seen = new Set<string>();
-  for (const d of input.dates) {
+  for (const d of input.dates ?? []) {
     if (seen.has(d)) {
       throw new TRPCError({ code: "BAD_REQUEST", message: `Duplicate date ${d}` });
     }
@@ -44,11 +44,34 @@ export const setOfferedDatesHandler = async ({ ctx, input }: Ctx & { input: TSet
       throw new TRPCError({ code: "BAD_REQUEST", message: `${d} is in the past (cohort timezone ${now.timezone})` });
     }
   }
-  await prisma.$transaction([
-    prisma.phaseOfferedDate.deleteMany({ where: { cohortId: input.cohortId, phase: input.phase } }),
-    prisma.phaseOfferedDate.createMany({
-      data: input.dates.map((d) => ({ cohortId: input.cohortId, phase: input.phase, date: dateToDbDate(d) })),
-    }),
-  ]);
-  return { cohortId: input.cohortId, phase: input.phase, dates: [...seen].sort() };
+  // State gate and write in one serializable transaction with a CAS on
+  // the round (review finding, 29 Nov 2026: a read-then-write race let
+  // a confirm land between the check and the write). The CAS also
+  // returns a COMMON_FOUND round to COLLECTING: the previously found
+  // common set was computed against the old date universe, so it is no
+  // longer a valid reviewed proposal. Marks themselves are NOT deleted
+  // or revision-bumped - valid availability inside the new set keeps
+  // counting; the solver's pool filter ignores marks outside it.
+  await prisma.$transaction(
+    async (tx) => {
+    const cas = await tx.phaseSchedulingRound.updateMany({
+      where: { id: round.id, revision: round.revision, state: { in: ["COLLECTING", "COMMON_FOUND"] } },
+      data: { state: "COLLECTING" },
+    });
+    if (cas.count === 0) {
+      throw new TRPCError({
+        code: "CONFLICT",
+        message: "Cannot change offered dates while the round is CONFIRMED/CANCELLED or changed concurrently; request a reschedule first",
+      });
+    }
+    await tx.phaseOfferedDate.deleteMany({ where: { cohortId: input.cohortId, phase: input.phase } });
+    if (!input.clear && input.dates) {
+      await tx.phaseOfferedDate.createMany({
+        data: input.dates.map((d) => ({ cohortId: input.cohortId, phase: input.phase, date: dateToDbDate(d) })),
+      });
+    }
+    },
+    { isolationLevel: "Serializable" }
+  );
+  return { cohortId: input.cohortId, phase: input.phase, dates: [...seen].sort(), cleared: input.clear === true };
 };

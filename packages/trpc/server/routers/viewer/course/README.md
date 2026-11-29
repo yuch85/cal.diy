@@ -92,7 +92,7 @@ Session-authed (`viewer.course`):
 | `lessons.setRequiredAttendees` | instructor | required observers per lesson |
 | `availability.setMine` | member | `{cohortId, phase, marks: [{date, slot}]}`; phase must be open; replace-all at current revision |
 | `availability.listForPhase` | instructor | per-participant marks + responded flags |
-| `cohorts.setOfferedDates` | instructor | replaces the phase's offered dates (working days, cohort timezone, no past dates); locked once the round is CONFIRMED/CANCELLED; marks outside the offered set are rejected while one is defined |
+| `cohorts.setOfferedDates` | instructor | replaces the phase's offered dates (working days, cohort timezone, no past dates); a defined set is never empty (empty input rejected) - `clear: true` explicitly removes it; state gate + write in one serializable tx with CAS (CONFIRMED/CANCELLED -> CONFLICT), a COMMON_FOUND round drops back to COLLECTING so a previously reviewed set cannot confirm; marks outside the set are rejected at write time and ignored by the solver pool while a set is defined |
 | `links.issue` | instructor | raw token returned once; distribution is a separate, user-approved step |
 | `links.list` / `links.revoke` | instructor | |
 | `cohorts.addParticipants` | instructor | account-less memberships; email-dedupe (unique + P2002 race-safe) |

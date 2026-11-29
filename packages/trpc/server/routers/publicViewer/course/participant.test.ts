@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const prismaMock = {
   courseParticipantLink: { findUnique: vi.fn(), update: vi.fn() },
   coursePhaseOpening: { findUnique: vi.fn() },
+  courseCohort: { findUnique: vi.fn() },
   phaseSchedulingRound: { upsert: vi.fn() },
   phaseAvailability: { deleteMany: vi.fn(), createMany: vi.fn() },
   phaseOfferedDate: { findMany: vi.fn() },
@@ -28,6 +29,7 @@ function happyPath() {
   prismaMock.phaseAvailability.deleteMany.mockResolvedValue({ count: 1 });
   prismaMock.phaseAvailability.createMany.mockResolvedValue({ count: 2 });
   prismaMock.phaseOfferedDate.findMany.mockResolvedValue([]); // no instructor-defined set: marking open
+  prismaMock.courseCohort.findUnique.mockResolvedValue({ id: 1, timezone: "Asia/Singapore" });
 }
 
 const input = {
@@ -71,6 +73,30 @@ describe("participant link flow", () => {
     await expect(participantSetAvailabilityHandler({ input })).rejects.toMatchObject({
       code: "UNAUTHORIZED",
     });
+  });
+
+  it("rejects weekend and past marks even with no offered set defined (review BLOCK)", async () => {
+    const { participantSetAvailabilityHandler } = await import("./setAvailability.handler");
+    happyPath();
+    await expect(
+      participantSetAvailabilityHandler({ input: { ...input, marks: [{ date: "2027-01-02", slot: "AM" as const }] } }) // Saturday
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(
+      participantSetAvailabilityHandler({ input: { ...input, marks: [{ date: "2020-01-06", slot: "AM" as const }] } })
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(prismaMock.phaseAvailability.createMany).not.toHaveBeenCalled();
+  });
+
+  it("rejects marks outside the instructor-defined offered set", async () => {
+    const { participantSetAvailabilityHandler } = await import("./setAvailability.handler");
+    happyPath();
+    prismaMock.phaseOfferedDate.findMany.mockResolvedValue([{ date: new Date("2027-01-05T00:00:00Z") }]);
+    await expect(
+      participantSetAvailabilityHandler({ input: { ...input, marks: [{ date: "2027-01-06", slot: "AM" as const }] } })
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    // control: a mark inside the set writes
+    await participantSetAvailabilityHandler({ input: { ...input, marks: [{ date: "2027-01-05", slot: "AM" as const }] } });
+    expect(prismaMock.phaseAvailability.createMany).toHaveBeenCalled();
   });
 
   it("rejects a closed phase", async () => {

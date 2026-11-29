@@ -173,11 +173,31 @@
     flex-direction: column;
     gap: 6px;
   }
+  /* Stack the row's own action cluster (date + buttons) vertically too,
+     so buttons never squeeze into narrow multi-line boxes. */
+  .sessionRow > span,
+  .sessionRow .actions {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
   .sessionRow .actions {
     margin-top: 4px;
-    flex-wrap: wrap;
   }
   .grid {
     font-size: 13px;
+  }
+  /* An empty date board spans the full grid width, not one cell. */
+  .grid > p {
+    grid-column: 1 / -1;
+  }
+  /* Phase-level action rows (offered-date editor, propose/confirm):
+     wrap instead of squeezing into narrow multi-line columns. */
+  .actions {
+    flex-wrap: wrap;
+  }
+  .actions button {
+    flex: 0 1 auto;
+    min-width: 9rem;
   }
 }

@@ -1,6 +1,8 @@
 import { TRPCError } from "@trpc/server";
 
 import { prisma } from "@calcom/prisma";
+
+import { nowInCohort } from "./cohortTime";
 import type { AvailabilitySlot, CoursePhase } from "@calcom/prisma/enums";
 
 export type AvailabilityMark = {
@@ -42,6 +44,24 @@ export async function setPhaseAvailabilityForMembership({
       });
     }
     seen.add(key);
+  }
+
+  // Working days, not in the past (cohort timezone) - these hold with
+  // or without a defined offered set (review finding, 29 Nov 2026:
+  // weekend and past marks were accepted over the API under the
+  // provisional window).
+  const now = await nowInCohort(cohortId);
+  for (const m of marks) {
+    const dow = new Date(`${m.date}T00:00:00Z`).getUTCDay();
+    if (dow === 0 || dow === 6) {
+      throw new TRPCError({ code: "BAD_REQUEST", message: `${m.date} is not a working day` });
+    }
+    if (m.date < now.date) {
+      throw new TRPCError({
+        code: "BAD_REQUEST",
+        message: `${m.date} is in the past (cohort timezone ${now.timezone})`,
+      });
+    }
   }
 
   // When the instructor has defined the phase's offered dates, marks

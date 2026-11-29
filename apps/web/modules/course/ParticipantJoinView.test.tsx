@@ -72,6 +72,37 @@ const dashboardData = {
   ],
 };
 
+describe("mount + interaction proof", () => {
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  it("applies server marks on mount (useEffect) and toggles+saves a cell", async () => {
+    useQuery.mockReturnValue({ isPending: false, data: dashboardData, error: null, refetch: vi.fn() });
+    render(<ParticipantJoinView token="tok" />);
+    // Mount effect: the stored Jan 5 AM mark renders as pressed.
+    const pressed = await screen.findAllByRole("button", { name: "Available" });
+    expect(pressed.length).toBe(1);
+    expect(pressed[0].getAttribute("aria-pressed")).toBe("true");
+    // Toggle an unmarked cell on and save: the exact mark set goes to the API.
+    const row = screen.getByText("Tue, 5 Jan").parentElement!;
+    const cells = Array.from(row.querySelectorAll("button"));
+    fireEvent.click(cells[1]); // Jan 5 PM
+    fireEvent.click(screen.getByRole("button", { name: "Save availability" }));
+    await waitFor(() =>
+      expect(setAvailabilityMutate).toHaveBeenCalledWith({
+        token: "tok",
+        phase: "BASIC",
+        marks: expect.arrayContaining([
+          { date: "2027-01-05", slot: "AM" },
+          { date: "2027-01-05", slot: "PM" },
+        ]),
+      })
+    );
+  });
+});
+
 describe("ParticipantJoinView", () => {
   afterEach(() => {
     cleanup();

@@ -194,7 +194,7 @@ export default function ParticipantJoinView({ token }: { token: string }) {
             <div className={styles.actions}>
               <button
                 className={styles.primary}
-                disabled={setAvailability.isPending}
+                disabled={setAvailability.isPending || d.marking.datesByPhase[phase].length === 0}
                 onClick={() => save(phase)}>
                 Save availability
               </button>
