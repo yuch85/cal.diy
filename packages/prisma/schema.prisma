@@ -2881,6 +2881,13 @@ enum CourseRole {
   OBSERVER
 }
 
+// A course item is either a numbered teaching lesson or a free-form event
+// (clinic, presentation, review) that sits anywhere in the teaching order.
+enum CourseItemKind {
+  LESSON
+  EVENT
+}
+
 enum LessonModePolicy {
   PHYSICAL_ONLY
   ONLINE_ONLY
@@ -3110,6 +3117,16 @@ model CourseLesson {
   // Teaching order is fixed; dates move around it (living course
   // calendar, YC 29 Nov 2026).
   position          Int
+  // LESSON: a numbered lesson, shown as "<Phase> <position>. <title>".
+  // EVENT: any other session; shown by title only. Its position is an
+  // internal unique id and is never displayed.
+  kind              CourseItemKind           @default(LESSON)
+  // Teaching order within the phase (ascending). Lessons keep
+  // sequence = position; an EVENT is placed between two neighbours by
+  // taking the midpoint of their sequences, so nothing is renumbered.
+  // Ties (impossible under the serializable create) fall back to
+  // position, then id.
+  sequence          Float                    @default(0)
   title             String
   // Duration in minutes, mirrors EventType.length.
   length            Int

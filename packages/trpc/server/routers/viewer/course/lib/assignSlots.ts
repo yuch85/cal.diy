@@ -59,8 +59,26 @@ export function intervalsOverlap(a: { startMin: number; endMin: number }, b: { s
 type LessonForSearch = {
   id: number;
   position: number;
+  // Minutes. A standard AM/PM mark authorises exactly its own block (90
+  // minutes), so an item longer than the block can never use one: it
+  // needs a custom-time proposal that every compulsory attendee answered
+  // yes to for that exact time. A shorter item starts at the block start
+  // and ends after its own length, wholly inside what everyone marked.
+  length: number;
   requiredObserverIds: number[];
 };
+
+// The real interval an item occupies in a pool entry, or null when the
+// entry cannot host it (item longer than the time everyone agreed to).
+export function itemInterval(length: number, e: { startMin: number; endMin: number; proposalId?: number }):
+  | { startMin: number; endMin: number }
+  | null {
+  const room = e.endMin - e.startMin;
+  if (length > room) return null;
+  // A custom-time proposal fixes the exact agreed time: keep it whole.
+  if (e.proposalId != null) return { startMin: e.startMin, endMin: e.endMin };
+  return { startMin: e.startMin, endMin: e.startMin + length };
+}
 
 export const SLOT_MINUTES = {
   AM: { startMin: 10 * 60, endMin: 11 * 60 + 30 },
@@ -106,7 +124,7 @@ export function searchAssignment(
   }
   const chosenByDate = new Map<string, { startMin: number; endMin: number }[]>();
 
-  function overlapsExisting(e: PoolEntry): boolean {
+  function overlapsExisting(e: { date: string; startMin: number; endMin: number }): boolean {
     const hit = (list: { startMin: number; endMin: number }[] | undefined) =>
       (list ?? []).some((o) => intervalsOverlap(e, o));
     return hit(busyByDate.get(e.date)) || hit(chosenByDate.get(e.date));
@@ -129,18 +147,20 @@ export function searchAssignment(
       // Real interval overlap: never collide with a held session or with
       // another chosen session on the same date (possible under the
       // explicit same-day override).
-      if (overlapsExisting(e)) continue;
+      const iv = itemInterval(lesson.length, e);
+      if (!iv) continue;
+      if (overlapsExisting({ date: e.date, ...iv })) continue;
       if (!feasible(lesson, e)) continue;
       usedDates.add(e.date);
       const chosen = chosenByDate.get(e.date) ?? [];
-      chosen.push({ startMin: e.startMin, endMin: e.endMin });
+      chosen.push({ startMin: iv.startMin, endMin: iv.endMin });
       chosenByDate.set(e.date, chosen);
       result.push({
         lessonId: lesson.id,
         date: e.date,
         slot: e.slot,
-        startMin: e.startMin,
-        endMin: e.endMin,
+        startMin: iv.startMin,
+        endMin: iv.endMin,
         proposalId: e.proposalId,
       });
       if (dfs(lessonIdx + 1, orderKey(e))) return true;
@@ -251,7 +271,7 @@ export async function computePhaseAssignment(
   const lessons = await db.courseLesson.findMany({
     where: { cohortId, phase, ...(opts.lessonsToAssign ? { id: { in: opts.lessonsToAssign } } : {}) },
     include: { requiredAttendees: { select: { membershipId: true } } },
-    orderBy: { position: "asc" },
+    orderBy: [{ sequence: "asc" }, { position: "asc" }, { id: "asc" }],
   });
 
   const observerIds = Array.from(new Set(lessons.flatMap((l) => l.requiredAttendees.map((r) => r.membershipId))));
@@ -286,6 +306,7 @@ export async function computePhaseAssignment(
     lessons.map((l) => ({
       id: l.id,
       position: l.position,
+      length: l.length,
       requiredObserverIds: l.requiredAttendees.map((r) => r.membershipId),
     })),
     pool,

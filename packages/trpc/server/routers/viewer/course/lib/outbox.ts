@@ -11,6 +11,8 @@ export type Recipient = { membershipId: number; email: string | null };
 export type SessionSummary = {
   lessonId: number;
   position: number;
+  sequence?: number;
+  kind?: "LESSON" | "EVENT";
   title: string;
   date: string; // YYYY-MM-DD in cohort timezone
   startMin: number;
@@ -23,7 +25,7 @@ export type SessionSummary = {
 export type PhaseSummary = {
   upcoming: SessionSummary[];
   heldCount: number;
-  cancelled: { position: number; title: string }[];
+  cancelled: { position: number; sequence?: number; kind?: "LESSON" | "EVENT"; title: string }[];
 };
 
 export type OutboxRow = {
@@ -65,10 +67,11 @@ export function planRoundOpenNotices(base: Base, recipients: Recipient[]): Outbo
 
 // One consolidated summary per recipient.
 export function planConfirmSummaryNotices(base: Base, recipients: Recipient[], summary: PhaseSummary): OutboxRow[] {
+  const ord = (x: { position: number; sequence?: number }) => x.sequence ?? x.position;
   const upcoming = [...summary.upcoming].sort((a, b) =>
-    a.position !== b.position ? a.position - b.position : a.date < b.date ? -1 : a.date > b.date ? 1 : a.startMin - b.startMin
+    ord(a) !== ord(b) ? ord(a) - ord(b) : a.date < b.date ? -1 : a.date > b.date ? 1 : a.startMin - b.startMin
   );
-  const cancelled = [...summary.cancelled].sort((a, b) => a.position - b.position);
+  const cancelled = [...summary.cancelled].sort((a, b) => ord(a) - ord(b));
   return reachable(recipients).map((r) => ({
     cohortId: base.cohortId,
     roundId: base.roundId,

@@ -11,6 +11,7 @@ import {
   hashProposal,
   intervalsOverlap,
   SLOT_MINUTES,
+  itemInterval,
 } from "../lib/assignSlots";
 import { getOrCreateRound, requireInstructor } from "../lib/auth";
 import { instantOrderKey, nowInCohort } from "../lib/cohortTime";
@@ -41,7 +42,7 @@ async function splitHeldLessons(cohortId: number, phase: "BASIC" | "ADVANCED", d
   const lessons = await db.courseLesson.findMany({
     where: { cohortId, phase },
     include: { assignment: true, requiredAttendees: { select: { membershipId: true } } },
-    orderBy: { position: "asc" },
+    orderBy: [{ sequence: "asc" }, { position: "asc" }, { id: "asc" }],
   });
   type WithAssignment = (typeof lessons)[number] & { assignment: NonNullable<(typeof lessons)[number]["assignment"]> };
   const hasAssignment = (l: (typeof lessons)[number]): l is WithAssignment => l.assignment !== null;
@@ -207,7 +208,7 @@ export const confirmScheduleHandler = async ({ ctx, input }: Ctx & { input: TCon
         let prevOrder = minOrder;
         result = [];
         for (const { lesson, slot } of byPosition) {
-          const label = `Lesson ${lesson.position} (${lesson.title})`;
+          const label = lesson.kind === "EVENT" ? `Event (${lesson.title})` : `Lesson ${lesson.position} (${lesson.title})`;
           let minutes: { startMin: number; endMin: number };
           let proposalId: number | undefined;
           if (slot.proposalId != null) {
@@ -218,10 +219,24 @@ export const confirmScheduleHandler = async ({ ctx, input }: Ctx & { input: TCon
                 message: `${label}: proposal ${slot.proposalId} is not an accepted custom-time proposal of the current round on ${slot.date}`,
               });
             }
-            minutes = { startMin: entry.startMin, endMin: entry.endMin };
+            const iv = itemInterval(lesson.length, entry);
+            if (!iv) {
+              throw new TRPCError({
+                code: "BAD_REQUEST",
+                message: `${label}: proposal ${slot.proposalId} is shorter than this item's ${lesson.length} minutes`,
+              });
+            }
+            minutes = iv;
             proposalId = entry.proposalId;
           } else {
-            minutes = SLOT_MINUTES[slot.slot!];
+            const iv = itemInterval(lesson.length, SLOT_MINUTES[slot.slot!]);
+            if (!iv) {
+              throw new TRPCError({
+                code: "BAD_REQUEST",
+                message: `${label}: ${lesson.length} minutes does not fit the ${slot.slot} slot everyone marked; it needs an accepted custom-time proposal`,
+              });
+            }
+            minutes = iv;
             if (!poolKeys.has(`${slot.date}#${slot.slot}#`)) {
               throw new TRPCError({
                 code: "BAD_REQUEST",
@@ -344,6 +359,8 @@ export const confirmScheduleHandler = async ({ ctx, input }: Ctx & { input: TCon
             upcoming: result.map((a) => ({
               lessonId: a.lessonId,
               position: lessonById.get(a.lessonId)?.position ?? 0,
+              sequence: lessonById.get(a.lessonId)?.sequence,
+              kind: lessonById.get(a.lessonId)?.kind,
               title: lessonById.get(a.lessonId)?.title ?? "",
               date: a.date,
               startMin: a.startMin,
@@ -352,7 +369,7 @@ export const confirmScheduleHandler = async ({ ctx, input }: Ctx & { input: TCon
             heldCount: history.filter((l) => l.assignment.status === "HELD").length,
             cancelled: history
               .filter((l) => l.assignment.status === "CANCELLED")
-              .map((l) => ({ position: l.position, title: l.title })),
+              .map((l) => ({ position: l.position, sequence: l.sequence, kind: l.kind, title: l.title })),
           }
         )
       );

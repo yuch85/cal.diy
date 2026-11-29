@@ -11,6 +11,7 @@ const statusMutate = vi.fn();
 const rescheduleMutate = vi.fn();
 const addParticipantsMutate = vi.fn();
 const updateParticipantMutate = vi.fn();
+const createMutate = vi.fn();
 
 vi.mock("app/_trpc/trpc", () => ({
   trpc: {
@@ -31,6 +32,7 @@ vi.mock("app/_trpc/trpc", () => ({
         lessons: {
           setAssignmentStatus: { useMutation: () => ({ mutateAsync: statusMutate, isPending: false }) },
           setMeetingUrls: { useMutation: () => ({ mutateAsync: meetingUrlMutate, isPending: false }) },
+          create: { useMutation: () => ({ mutateAsync: createMutate, isPending: false }) },
         },
       },
     },

@@ -25,7 +25,11 @@ export type DashboardLesson = {
   lessonId: number;
   phase: "BASIC" | "ADVANCED";
   position: number;
+  // LESSON shows "<Phase> <position>. title"; EVENT shows its title only.
+  kind: "LESSON" | "EVENT";
+  sequence: number;
   title: string;
+  length: number;
   meetingUrl: string | null;
   state: DashboardLessonState;
   date: string | null;
@@ -146,7 +150,7 @@ export async function getDashboardForMembership(
       phaseOpenings: true,
       rounds: true,
       lessons: {
-        orderBy: [{ phase: "asc" }, { position: "asc" }],
+        orderBy: [{ phase: "asc" }, { sequence: "asc" }, { position: "asc" }, { id: "asc" }],
         include: { assignment: true },
       },
     },
@@ -199,7 +203,10 @@ export async function getDashboardForMembership(
     lessonId: l.id,
     phase: l.phase,
     position: l.position,
+    kind: l.kind,
+    sequence: l.sequence,
     title: l.title,
+    length: l.length,
     meetingUrl: l.meetingUrl ?? null,
     state: l.assignment ? l.assignment.status : ("UNSCHEDULED" as const),
     date: isoDate(l.assignment?.date),
