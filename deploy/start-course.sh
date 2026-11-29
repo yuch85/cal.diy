@@ -10,6 +10,10 @@ cd "$(dirname "$0")/.."
 
 : "${CALDIY_PORT:?CALDIY_PORT is not set. The host owner must allocate a free port first.}"
 case "$CALDIY_PORT" in (*[!0-9]*|"") echo "CALDIY_PORT must be a number" >&2; exit 2;; esac
+# No leading zeros (08080 vs 8080 is ambiguous) and at most 5 digits, so the
+# numeric comparison below can never overflow.
+case "$CALDIY_PORT" in (0*) echo "CALDIY_PORT must not start with 0" >&2; exit 2;; esac
+if [ "${#CALDIY_PORT}" -gt 5 ]; then echo "CALDIY_PORT must be 1024-65535" >&2; exit 2; fi
 if [ "$CALDIY_PORT" -lt 1024 ] || [ "$CALDIY_PORT" -gt 65535 ]; then
   echo "CALDIY_PORT must be 1024-65535" >&2; exit 2
 fi

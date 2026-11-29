@@ -307,6 +307,12 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
               <p className={styles.muted}>
                 Offered dates (working days, one per line). Participants mark availability within these.
               </p>
+              {d.marking.holidayListEndsAt && (
+                <div className={styles.notice} role="note">
+                  The Singapore public-holiday list ends {d.marking.holidayListEndsAt}. Dates after that cannot be
+                  offered until the list is updated, and a participant's provisional window stops there.
+                </div>
+              )}
               <textarea
                 rows={4}
                 style={{ width: "100%", boxSizing: "border-box", padding: "8px 12px", font: "inherit", background: "var(--paper)", border: "1px solid rgba(10,10,11,0.4)" }}

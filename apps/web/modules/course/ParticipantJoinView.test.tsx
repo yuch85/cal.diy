@@ -118,6 +118,37 @@ describe("ParticipantJoinView", () => {
     vi.clearAllMocks();
   });
 
+  it("says plainly when the provisional window was cut by the end of the holiday list", () => {
+    const cut = {
+      ...dashboardData,
+      marking: {
+        ...dashboardData.marking,
+        datesByPhase: { BASIC: ["2027-12-30", "2027-12-31"], ADVANCED: [] },
+        provisional: { BASIC: true, ADVANCED: true },
+        holidayListEndsAt: "2027-12-31",
+      },
+    };
+    useQuery.mockReturnValue({ isPending: false, data: cut, error: null, refetch: vi.fn() });
+    render(<ParticipantJoinView token="tok" />);
+    expect(screen.getByRole("note").textContent).toMatch(/Dates after 2027-12-31 are not shown/);
+  });
+
+  it("an empty cut window explains why instead of looking complete", () => {
+    const empty = {
+      ...dashboardData,
+      marking: {
+        ...dashboardData.marking,
+        datesByPhase: { BASIC: [], ADVANCED: [] },
+        provisional: { BASIC: true, ADVANCED: true },
+        holidayListEndsAt: "2027-12-31",
+      },
+    };
+    useQuery.mockReturnValue({ isPending: false, data: empty, error: null, refetch: vi.fn() });
+    render(<ParticipantJoinView token="tok" />);
+    expect(screen.getByText(/No dates to show up to 2027-12-31/)).toBeTruthy();
+    expect(screen.queryByText(/No dates offered for this phase yet/)).toBeNull();
+  });
+
   it("shows loading then the invalid-link state", () => {
     useQuery.mockReturnValue({ isPending: true, data: undefined, error: null });
     const { unmount } = render(<ParticipantJoinView token="tok" />);
