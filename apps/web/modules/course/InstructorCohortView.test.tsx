@@ -219,4 +219,27 @@ describe("InstructorCohortView", () => {
     expect((screen.getByRole("button", { name: "Clear link" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Set link" }) as HTMLButtonElement).disabled).toBe(true);
   });
+
+  it("shows the server's real reason for a non-validation failure, not a catch-all URL message", async () => {
+    meetingUrlMutate.mockRejectedValue(Object.assign(new Error("Only instructors can do this"), { data: { code: "FORBIDDEN" } }));
+    render(<InstructorCohortView cohortId={1} />);
+    fireEvent.click(screen.getAllByRole("checkbox")[0]);
+    fireEvent.change(screen.getByPlaceholderText(/meeting link for the ticked sessions/), {
+      target: { value: "https://meet.example.com/abc" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Set link" }));
+    await waitFor(() => expect(screen.getByText(/Could not save the link: Only instructors can do this/)).toBeTruthy());
+    expect(screen.queryByText(/not a valid link/)).toBeNull();
+  });
+
+  it("says the link is invalid only for a validation failure", async () => {
+    meetingUrlMutate.mockRejectedValue(Object.assign(new Error("bad"), { data: { code: "BAD_REQUEST" } }));
+    render(<InstructorCohortView cohortId={1} />);
+    fireEvent.click(screen.getAllByRole("checkbox")[0]);
+    fireEvent.change(screen.getByPlaceholderText(/meeting link for the ticked sessions/), {
+      target: { value: "https://meet.example.com/abc" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Set link" }));
+    await waitFor(() => expect(screen.getByText(/not a valid link/)).toBeTruthy());
+  });
 });
