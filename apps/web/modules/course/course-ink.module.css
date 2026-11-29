@@ -108,6 +108,9 @@
 .actions {
   margin-top: 16px;
   display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
   gap: 12px;
   align-items: center;
 }
@@ -142,7 +145,7 @@
   color: var(--ink);
   border: 1px solid rgba(var(--ink-rgb), 0.4);
   padding: 8px 12px;
-  min-width: 220px;
+  min-width: min(220px, 100%);
   max-width: 100%;
   box-sizing: border-box;
 }
@@ -151,6 +154,7 @@
   font-size: 13px;
 }
 .sessionRow {
+  overflow-wrap: anywhere;
   display: flex;
   justify-content: space-between;
   align-items: baseline;
