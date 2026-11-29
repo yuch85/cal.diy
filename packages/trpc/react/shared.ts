@@ -12,6 +12,7 @@ export const ENDPOINTS = [
   "calendars",
   "calVideo",
   "credentials",
+  "course",
   "deploymentSetup",
   "eventTypes",
   "eventTypesHeavy",
