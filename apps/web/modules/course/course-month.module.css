@@ -5,10 +5,10 @@
 .day { min-height: 74px; border: 1px solid rgba(0, 0, 0, 0.12); border-radius: 4px; padding: 2px; display: flex; flex-direction: column; gap: 2px; }
 .off { opacity: 0.35; }
 .num { font-size: 11px; text-align: left; }
-.slotBtn { flex: 1; min-height: 28px; font-size: 11px; border: 1px solid rgba(0, 0, 0, 0.25); border-radius: 3px; background: transparent; cursor: pointer; }
+.slotBtn { flex: 1; min-height: 44px; font-size: 11px; border: 1px solid rgba(0, 0, 0, 0.25); border-radius: 3px; background: transparent; cursor: pointer; }
 .slotBtnOn { background: #1f6f43; color: #fff; border-color: #1f6f43; font-weight: 600; }
 @media (max-width: 380px) {
   .cal { gap: 2px; }
-  .day { min-height: 64px; padding: 1px; }
-  .slotBtn { font-size: 10px; min-height: 26px; padding: 0; }
+  .day { padding: 1px; }
+  .slotBtn { font-size: 10px; min-height: 44px; padding: 0; }
 }
