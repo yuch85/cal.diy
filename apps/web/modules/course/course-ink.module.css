@@ -191,4 +191,13 @@
   .grid > p {
     grid-column: 1 / -1;
   }
+  /* Phase-level action rows (offered-date editor, propose/confirm):
+     wrap instead of squeezing into narrow multi-line columns. */
+  .actions {
+    flex-wrap: wrap;
+  }
+  .actions button {
+    flex: 0 1 auto;
+    min-width: 9rem;
+  }
 }

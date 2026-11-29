@@ -7,6 +7,7 @@ const prismaMock = {
   coursePhaseOpening: { findUnique: vi.fn() },
   phaseSchedulingRound: { findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn(), upsert: vi.fn() },
   phaseAvailability: { findMany: vi.fn() },
+  phaseOfferedDate: { findMany: vi.fn() },
   phaseTimeProposal: { findMany: vi.fn() },
   phaseTimeProposalResponse: { findMany: vi.fn() },
   lessonAssignment: { deleteMany: vi.fn(), create: vi.fn() },
@@ -32,6 +33,7 @@ let lessonsFixture: unknown[] = [];
 function baseFixtures() {
   prismaMock.courseMembership.findFirst.mockResolvedValue(instructorMembership);
   prismaMock.courseCohort.findUnique.mockResolvedValue({ id: 1, timezone: "Asia/Singapore" });
+  prismaMock.phaseOfferedDate.findMany.mockResolvedValue([]); // no offered set: pool unbounded
   lessonsFixture = [
     { id: 10, position: 1, title: "Day 1", assignment: null, requiredAttendees: [] },
     { id: 11, position: 2, title: "Day 2", assignment: null, requiredAttendees: [] },
@@ -69,6 +71,73 @@ describe("schedule handlers", () => {
       where: { id: 3, revision: 1, state: { in: ["COLLECTING", "COMMON_FOUND"] } },
       data: { state: "COMMON_FOUND" },
     });
+  });
+
+  it("offered set bounds the pool: stale marks on removed dates stop counting (review BLOCK)", async () => {
+    const { proposeScheduleHandler } = await import("./schedule.handler");
+    baseFixtures();
+    // Marks exist on Jan 5 + Jan 6, but the instructor's offered set is
+    // now ONLY Jan 5: two lessons cannot fit, so no assignment exists.
+    prismaMock.phaseOfferedDate.findMany.mockResolvedValue([{ date: new Date("2027-01-05T00:00:00Z") }]);
+    prismaMock.phaseSchedulingRound.findUnique.mockResolvedValue({ id: 3, revision: 1, state: "COLLECTING" });
+    await expect(proposeScheduleHandler({ ctx, input: { cohortId: 1, phase: "BASIC" } })).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+    });
+    // Control: with the set covering both dates the same marks assign.
+    prismaMock.phaseOfferedDate.findMany.mockResolvedValue([
+      { date: new Date("2027-01-05T00:00:00Z") },
+      { date: new Date("2027-01-06T00:00:00Z") },
+    ]);
+    prismaMock.phaseSchedulingRound.updateMany.mockResolvedValue({ count: 1 });
+    const ok = await proposeScheduleHandler({ ctx, input: { cohortId: 1, phase: "BASIC" } });
+    expect(ok.proposal).toHaveLength(2);
+  });
+
+  it("accepted custom-time proposal on a non-offered date drops out of the pool (review BLOCK)", async () => {
+    const { proposeScheduleHandler } = await import("./schedule.handler");
+    baseFixtures();
+    lessonsFixture = [{ id: 10, position: 1, title: "Day 1", assignment: null, requiredAttendees: [] }];
+    prismaMock.phaseAvailability.findMany.mockResolvedValue([]); // no marks
+    prismaMock.phaseTimeProposal.findMany.mockResolvedValue([
+      {
+        id: 9,
+        date: new Date("2027-01-06T00:00:00Z"),
+        startTime: new Date(Date.UTC(1970, 0, 1, 9, 30)),
+        endTime: new Date(Date.UTC(1970, 0, 1, 11, 30)),
+      },
+    ]);
+    prismaMock.phaseOfferedDate.findMany.mockResolvedValue([{ date: new Date("2027-01-05T00:00:00Z") }]);
+    prismaMock.phaseSchedulingRound.findUnique.mockResolvedValue({ id: 3, revision: 1, state: "COLLECTING" });
+    await expect(proposeScheduleHandler({ ctx, input: { cohortId: 1, phase: "BASIC" } })).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+    });
+    // Control: offered set includes the proposal date and it assigns.
+    prismaMock.phaseOfferedDate.findMany.mockResolvedValue([
+      { date: new Date("2027-01-05T00:00:00Z") },
+      { date: new Date("2027-01-06T00:00:00Z") },
+    ]);
+    prismaMock.phaseSchedulingRound.updateMany.mockResolvedValue({ count: 1 });
+    const ok = await proposeScheduleHandler({ ctx, input: { cohortId: 1, phase: "BASIC" } });
+    expect(ok.proposal[0].proposalId).toBe(9);
+  });
+
+  it("a reviewed set cannot confirm after the offered set is narrowed (review BLOCK)", async () => {
+    const { proposeScheduleHandler, confirmScheduleHandler } = await import("./schedule.handler");
+    baseFixtures();
+    prismaMock.phaseOfferedDate.findMany.mockResolvedValue([
+      { date: new Date("2027-01-05T00:00:00Z") },
+      { date: new Date("2027-01-06T00:00:00Z") },
+    ]);
+    prismaMock.phaseSchedulingRound.updateMany.mockResolvedValue({ count: 1 });
+    prismaMock.lessonAssignment.deleteMany.mockResolvedValue({ count: 0 });
+    prismaMock.lessonAssignment.create.mockResolvedValue({});
+    const p = await proposeScheduleHandler({ ctx, input: { cohortId: 1, phase: "BASIC" } });
+    // Instructor narrows the offered set after reviewing: Jan 6 removed.
+    prismaMock.phaseOfferedDate.findMany.mockResolvedValue([{ date: new Date("2027-01-05T00:00:00Z") }]);
+    await expect(
+      confirmScheduleHandler({ ctx, input: { cohortId: 1, phase: "BASIC", proposalHash: p.proposalHash } })
+    ).rejects.toBeTruthy();
+    expect(prismaMock.lessonAssignment.create).not.toHaveBeenCalled();
   });
 
   it("rejects proposing while CONFIRMED (must reschedule first)", async () => {

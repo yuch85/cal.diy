@@ -23,7 +23,7 @@ type Ctx = {
 export const setOfferedDatesHandler = async ({ ctx, input }: Ctx & { input: TSetOfferedDatesInputSchema }) => {
   await requireInstructor(input.cohortId, ctx.user.id);
   const round = await getOrCreateRound(input.cohortId, input.phase);
-  if (!input.clear && !input.dates) {
+  if (!input.clear && (!input.dates || input.dates.length === 0)) {
     throw new TRPCError({
       code: "BAD_REQUEST",
       message: "Provide dates (non-empty) to define the offered set, or clear: true to remove it",
