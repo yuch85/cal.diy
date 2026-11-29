@@ -35,6 +35,7 @@ src = re.sub(r'generator \w+ \{.*?\n\}\n?', '', src, flags=re.S)
 src += '\ngenerator client {\n  provider        = "prisma-client-js"\n  previewFeatures = ["views"]\n  output          = "%s/gen/client"\n}\n' % sys.argv[2].rsplit('/gen/', 1)[0]
 open(sys.argv[2], 'w').write(src)
 PY
+cp -r "$REPO_ROOT/packages/prisma/migrations" gen/migrations
 npx prisma@6.16.1 generate --schema gen/schema.prisma >/dev/null 2>&1
 echo "== client generated"
 # Boot throwaway Postgres (persists in workdir; kill on exit).
@@ -48,7 +49,7 @@ node boot.mjs "$WORKDIR/pgdata" "$PORT"
 cleanup() { "$WORKDIR/node_modules/@embedded-postgres/linux-x64/native/bin/pg_ctl" -D "$WORKDIR/pgdata" -w stop >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 echo "== applying real migration chain (prisma migrate deploy)"
-npx prisma@6.16.1 migrate deploy --schema "$REPO_ROOT/packages/prisma/schema.prisma" >/dev/null 2>&1
+npx prisma@6.16.1 migrate deploy --schema gen/schema.prisma
 echo "== migrations applied"
 cat > tsconfig.run.json <<JS
 {"compilerOptions":{"module":"esnext","moduleResolution":"bundler","target":"es2022","strict":false,"skipLibCheck":true,"esModuleInterop":true,"allowJs":true,

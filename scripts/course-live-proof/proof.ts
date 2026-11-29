@@ -1,10 +1,11 @@
-// Lane C real-DB proof, pin c0d5664 (PR9). Real handlers, real Postgres, real prisma client.
+// Lane C real-DB proof. Real handlers (COURSE_SRC), real Postgres, real generated prisma client.
 import { prisma } from "./stubs/prisma";
-import { proposeScheduleHandler, confirmScheduleHandler } from `${process.env.COURSE_SRC}/packages/trpc/server/routers/viewer/course/rounds/schedule.handler`;
-import { setAssignmentStatusHandler } from `${process.env.COURSE_SRC}/packages/trpc/server/routers/viewer/course/lessons/setAssignmentStatus.handler`;
-import { requestRescheduleHandler } from `${process.env.COURSE_SRC}/packages/trpc/server/routers/viewer/course/rounds/requestReschedule.handler`;
-import { setOfferedDatesHandler } from `${process.env.COURSE_SRC}/packages/trpc/server/routers/viewer/course/cohorts/setOfferedDates.handler`;
-import { proposeTimeHandler } from `${process.env.COURSE_SRC}/packages/trpc/server/routers/viewer/course/rounds/proposals.handler`;
+const SRC = process.env.COURSE_SRC ?? "/tmp/caldiy-review";
+const { proposeScheduleHandler, confirmScheduleHandler } = await import(`${SRC}/packages/trpc/server/routers/viewer/course/rounds/schedule.handler`);
+const { setAssignmentStatusHandler } = await import(`${SRC}/packages/trpc/server/routers/viewer/course/lessons/setAssignmentStatus.handler`);
+const { requestRescheduleHandler } = await import(`${SRC}/packages/trpc/server/routers/viewer/course/rounds/requestReschedule.handler`);
+const { setOfferedDatesHandler } = await import(`${SRC}/packages/trpc/server/routers/viewer/course/cohorts/setOfferedDates.handler`);
+const { proposeTimeHandler } = await import(`${SRC}/packages/trpc/server/routers/viewer/course/rounds/proposals.handler`);
 
 const C = "/tmp/caldiy-review/packages/trpc/server/routers/viewer/course";
 const ctx = { user: { id: 0 } } as any;
