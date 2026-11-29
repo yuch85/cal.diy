@@ -1,0 +1,169 @@
+/* ANGEL course surfaces: Guizang Editorial / Ink Monocle language
+   (Ink Classic preset, public Open Design tokens). No gradients, no
+   drop-shadows, no rounded corners, no blur. Display: Playfair Display
+   (Georgia fallback); body: Inter. */
+.shell {
+  --ink: #0a0a0b;
+  --ink-rgb: 10, 10, 11;
+  --paper: #f1efea;
+  --paper-tint: #e8e5de;
+  --ink-tint: #18181a;
+  min-height: 100vh;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: "Inter", "Helvetica Neue", Arial, sans-serif;
+  padding: 0 24px 96px;
+}
+.inner {
+  max-width: 720px;
+  margin: 0 auto;
+}
+.toprule {
+  border: 0;
+  border-top: 1px solid var(--ink);
+  margin: 0 0 8px;
+}
+.chrome {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 10px 0 0;
+}
+.kicker {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: rgba(var(--ink-rgb), 0.66);
+}
+.title {
+  font-family: "Playfair Display", Georgia, "Times New Roman", serif;
+  font-size: 34px;
+  line-height: 1.15;
+  font-weight: 600;
+  margin: 28px 0 6px;
+}
+.subtitle {
+  font-size: 14px;
+  color: rgba(var(--ink-rgb), 0.66);
+  margin: 0 0 32px;
+}
+.section {
+  margin-top: 40px;
+}
+.sectionTitle {
+  font-family: "Playfair Display", Georgia, serif;
+  font-size: 20px;
+  font-weight: 600;
+  margin: 0 0 4px;
+}
+.hairline {
+  border: 0;
+  border-top: 1px solid rgba(var(--ink-rgb), 0.25);
+  margin: 12px 0 20px;
+}
+.notice {
+  background: var(--paper-tint);
+  border-left: 2px solid var(--ink);
+  padding: 12px 16px;
+  font-size: 14px;
+  margin: 16px 0;
+}
+.grid {
+  display: grid;
+  grid-template-columns: 110px 1fr 1fr;
+  gap: 1px;
+  background: rgba(var(--ink-rgb), 0.25);
+  border: 1px solid rgba(var(--ink-rgb), 0.25);
+  font-size: 13px;
+}
+.cell {
+  background: var(--paper);
+  padding: 8px 10px;
+}
+.head {
+  background: var(--paper-tint);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+}
+.slot {
+  background: var(--paper);
+  border: 0;
+  text-align: left;
+  padding: 8px 10px;
+  font: inherit;
+  cursor: pointer;
+  width: 100%;
+}
+.slot:hover {
+  background: var(--paper-tint);
+}
+.slotOn {
+  background: var(--ink);
+  color: var(--paper);
+}
+.slotOn:hover {
+  background: var(--ink-tint);
+}
+.actions {
+  margin-top: 16px;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.primary {
+  background: var(--ink);
+  color: var(--paper);
+  border: 1px solid var(--ink);
+  padding: 10px 22px;
+  font: inherit;
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.primary:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.ghost {
+  background: transparent;
+  color: var(--ink);
+  border: 1px solid rgba(var(--ink-rgb), 0.4);
+  padding: 8px 18px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.muted {
+  color: rgba(var(--ink-rgb), 0.6);
+  font-size: 13px;
+}
+.sessionRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 10px 0;
+  border-bottom: 1px solid rgba(var(--ink-rgb), 0.15);
+  font-size: 14px;
+}
+.tag {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  border: 1px solid rgba(var(--ink-rgb), 0.4);
+  padding: 2px 8px;
+}
+.tagCancelled {
+  text-decoration: line-through;
+  color: rgba(var(--ink-rgb), 0.5);
+}
+.folio {
+  margin-top: 64px;
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(var(--ink-rgb), 0.5);
+}

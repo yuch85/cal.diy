@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const prismaMock = {
   courseMembership: { findUnique: vi.fn() },
   courseCohort: { findUnique: vi.fn() },
-  phaseAvailability: { count: vi.fn() },
+  phaseAvailability: { count: vi.fn(), findMany: vi.fn() },
   phaseTimeProposal: { findMany: vi.fn() },
 };
 
@@ -35,6 +35,7 @@ describe("getDashboardForMembership", () => {
 
   function mockNoProposals() {
     prismaMock.phaseTimeProposal.findMany.mockResolvedValue([]);
+    prismaMock.phaseAvailability.findMany.mockResolvedValue([]);
   }
 
   it("rejects a membership from another cohort", async () => {
@@ -130,5 +131,69 @@ describe("getDashboardForMembership", () => {
     expect(d.proposals[0].myResponse).toBe(true);
     expect(d.proposals[0].startTime).toBe("08:30");
     expect(d.proposals[1].myResponse).toBeNull();
+  });
+
+  it("shows held and cancelled sessions as what they are, never as live confirmations", async () => {
+    const { getDashboardForMembership } = await import("./getDashboardForMembership");
+    prismaMock.courseMembership.findUnique.mockResolvedValue({ id: 55, cohortId: 1 });
+    prismaMock.courseCohort.findUnique.mockResolvedValue(
+      cohortWith({
+        lessons: [
+          {
+            id: 10,
+            phase: "BASIC",
+            position: 1,
+            title: "Day 1",
+            assignment: { date: day("2027-01-05"), startTime: time("10:00"), endTime: time("11:30"), status: "HELD" },
+          },
+          {
+            id: 11,
+            phase: "BASIC",
+            position: 2,
+            title: "Day 2",
+            assignment: { date: day("2027-01-06"), startTime: time("10:00"), endTime: time("11:30"), status: "CANCELLED" },
+          },
+          {
+            id: 12,
+            phase: "BASIC",
+            position: 3,
+            title: "Day 3",
+            assignment: { date: day("2027-01-07"), startTime: time("10:00"), endTime: time("11:30"), status: "SCHEDULED" },
+          },
+        ],
+      })
+    );
+    mockNoProposals();
+    prismaMock.phaseAvailability.count.mockResolvedValue(3);
+    const dash = await getDashboardForMembership(1, 55);
+    expect(dash.scheduled.map((l) => [l.lessonId, l.state])).toEqual([
+      [10, "HELD"],
+      [11, "CANCELLED"],
+      [12, "SCHEDULED"],
+    ]);
+    expect(dash.unscheduled).toEqual([]);
+    // The dropped-out lesson is visible, not silent.
+    const basic = dash.attention.find((a) => a.phase === "BASIC");
+    expect(basic?.cancelledNotReplaced).toBe(1);
+  });
+
+  it("exposes a weekday marking window and the membership's current-revision marks only", async () => {
+    const { getDashboardForMembership, MARKING_WINDOW_MAX_DATES } = await import("./getDashboardForMembership");
+    prismaMock.courseMembership.findUnique.mockResolvedValue({ id: 55, cohortId: 1 });
+    prismaMock.courseCohort.findUnique.mockResolvedValue(cohortWith());
+    mockNoProposals();
+    prismaMock.phaseAvailability.count.mockResolvedValue(1);
+    prismaMock.phaseAvailability.findMany.mockResolvedValue([
+      { phase: "BASIC", revision: 2, date: day("2027-01-05"), slot: "AM" }, // current revision
+      { phase: "BASIC", revision: 1, date: day("2027-01-04"), slot: "PM" }, // stale revision
+    ]);
+    const dash = await getDashboardForMembership(1, 55);
+    expect(dash.marking.dates.length).toBeGreaterThan(0);
+    expect(dash.marking.dates.length).toBeLessThanOrEqual(MARKING_WINDOW_MAX_DATES);
+    for (const d of dash.marking.dates) {
+      const dow = new Date(`${d}T00:00:00Z`).getUTCDay();
+      expect([1, 2, 3, 4, 5]).toContain(dow); // working days only
+    }
+    expect(dash.marking.myMarks.BASIC).toEqual([{ date: "2027-01-05", slot: "AM" }]);
   });
 });

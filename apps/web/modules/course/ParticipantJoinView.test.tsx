@@ -1,0 +1,123 @@
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const useQuery = vi.fn();
+const setAvailabilityMutate = vi.fn();
+const respondMutate = vi.fn();
+
+vi.mock("app/_trpc/trpc", () => ({
+  trpc: {
+    public: {
+      course: {
+        dashboard: { useQuery: (...args: unknown[]) => useQuery(...args) },
+        setAvailability: {
+          useMutation: () => ({ mutateAsync: setAvailabilityMutate, isPending: false, error: null }),
+        },
+        respondToProposal: {
+          useMutation: () => ({ mutateAsync: respondMutate, isPending: false, error: null }),
+        },
+      },
+    },
+  },
+}));
+
+import ParticipantJoinView from "./ParticipantJoinView";
+
+const dashboardData = {
+  cohortId: 1,
+  cohortName: "Angel Academy Jan 2027",
+  timezone: "Asia/Singapore",
+  marking: {
+    dates: ["2027-01-05", "2027-01-06"],
+    myMarks: { BASIC: [{ date: "2027-01-05", slot: "AM" }], ADVANCED: [] },
+  },
+  attention: [
+    { phase: "BASIC", state: "NEEDS_AVAILABILITY", roundRevision: 2, open: true, cancelledNotReplaced: 1 },
+    { phase: "ADVANCED", state: "PHASE_NOT_OPEN", roundRevision: 1, open: false, cancelledNotReplaced: 0 },
+  ],
+  scheduled: [
+    {
+      lessonId: 10,
+      phase: "BASIC",
+      position: 1,
+      title: "Decompose a legal workflow",
+      state: "HELD",
+      date: "2027-01-05",
+      startTime: "10:00",
+      endTime: "11:30",
+    },
+    {
+      lessonId: 11,
+      phase: "BASIC",
+      position: 2,
+      title: "Direct Claude Code",
+      state: "CANCELLED",
+      date: "2027-01-06",
+      startTime: "10:00",
+      endTime: "11:30",
+    },
+  ],
+  unscheduled: [],
+  proposals: [
+    {
+      proposalId: 5,
+      phase: "BASIC",
+      date: "2027-01-07",
+      startTime: "13:00",
+      endTime: "14:30",
+      proposedByName: "Sarah",
+      myResponse: null,
+    },
+  ],
+};
+
+describe("ParticipantJoinView", () => {
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  it("shows loading then the invalid-link state", () => {
+    useQuery.mockReturnValue({ isPending: true, data: undefined, error: null });
+    const { unmount } = render(<ParticipantJoinView token="tok" />);
+    expect(screen.getByText(/Loading your course calendar/)).toBeTruthy();
+    unmount();
+    useQuery.mockReturnValue({ isPending: false, data: undefined, error: new Error("UNAUTHORIZED") });
+    render(<ParticipantJoinView token="tok" />);
+    expect(screen.getByText(/invalid or has expired/)).toBeTruthy();
+  });
+
+  it("renders true session statuses (held and cancelled are never shown as confirmed)", () => {
+    useQuery.mockReturnValue({ isPending: false, data: dashboardData, error: null, refetch: vi.fn() });
+    render(<ParticipantJoinView token="tok" />);
+    expect(screen.getByText("Held")).toBeTruthy();
+    expect(screen.getByText("Cancelled")).toBeTruthy();
+    expect(screen.queryByText("Confirmed")).toBeNull();
+    expect(screen.getByText(/was cancelled and has not been rescheduled/)).toBeTruthy();
+  });
+
+  it("toggles a mark and saves the full mark set for the phase", async () => {
+    useQuery.mockReturnValue({ isPending: false, data: dashboardData, error: null, refetch: vi.fn() });
+    render(<ParticipantJoinView token="tok" />);
+    // 2027-01-05 AM starts marked (from myMarks); toggle PM on 2027-01-05 on.
+    const rows = screen.getAllByRole("button", { name: "-" });
+    fireEvent.click(rows[0]); // first unmarked slot = 2027-01-05 PM
+    fireEvent.click(screen.getByRole("button", { name: "Save availability" }));
+    await waitFor(() => expect(setAvailabilityMutate).toHaveBeenCalled());
+    expect(setAvailabilityMutate).toHaveBeenCalledWith({
+      token: "tok",
+      phase: "BASIC",
+      marks: expect.arrayContaining([
+        { date: "2027-01-05", slot: "AM" },
+        { date: "2027-01-05", slot: "PM" },
+      ]),
+    });
+  });
+
+  it("answers a custom-time proposal", async () => {
+    useQuery.mockReturnValue({ isPending: false, data: dashboardData, error: null, refetch: vi.fn() });
+    render(<ParticipantJoinView token="tok" />);
+    fireEvent.click(screen.getByRole("button", { name: "Works for me" }));
+    await waitFor(() => expect(respondMutate).toHaveBeenCalledWith({ token: "tok", proposalId: 5, available: true }));
+  });
+});

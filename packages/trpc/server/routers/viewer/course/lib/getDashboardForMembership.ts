@@ -2,10 +2,20 @@ import { TRPCError } from "@trpc/server";
 
 import { prisma } from "@calcom/prisma";
 
+import { nowInCohort } from "./cohortTime";
+
 export type DashboardLessonState =
   // Assigned a confirmed date+time. Only this state is "confirmed";
   // availability marks are responses, never bookings.
   | "SCHEDULED"
+  // Delivered (instructor-marked, lessons.setAssignmentStatus). History,
+  // shown as held - never silently re-flowed.
+  | "HELD"
+  // Cancelled by the instructor. Shown as cancelled, NEVER as a live
+  // confirmed session (review finding, 29 Nov 2026: the read path must
+  // not be status-blind), and the lesson stays out of the teaching
+  // sequence until the instructor restores it.
+  | "CANCELLED"
   // Not yet assigned (phase collecting, common dates found, or not open).
   | "UNSCHEDULED";
 
@@ -36,6 +46,11 @@ export type PhaseAttention = {
   state: PhaseAttentionState;
   roundRevision: number;
   open: boolean;
+  // Lessons whose only occurrence was CANCELLED and that therefore
+  // dropped out of the teaching sequence: visible, never silent. The
+  // instructor restores one with lessons.setAssignmentStatus (SCHEDULED)
+  // and re-proposes, or deliberately leaves it dropped.
+  cancelledNotReplaced: number;
 };
 
 export type ProposalCard = {
@@ -48,10 +63,27 @@ export type ProposalCard = {
   myResponse: boolean | null;
 };
 
+// v1 marking window: rolling weekdays (YC, 29 Nov 2026: sessions are on
+// working days) from today in the cohort timezone. Instructor-defined
+// windows are a future slice; the solver only ever picks dates with
+// actual marks, so the window bounds what can be offered, never what is
+// scheduled.
+export const MARKING_WINDOW_WEEKS = 6;
+export const MARKING_WINDOW_MAX_DATES = 30;
+
+export type MarkingBoard = {
+  // Candidate dates participants can mark, YYYY-MM-DD cohort wall-clock.
+  dates: string[];
+  // This membership's marks at each phase's CURRENT round revision
+  // (older revisions are audit-only after a reschedule).
+  myMarks: Record<"BASIC" | "ADVANCED", { date: string; slot: "AM" | "PM" }[]>;
+};
+
 export type ParticipantDashboard = {
   cohortId: number;
   cohortName: string;
   timezone: string;
+  marking: MarkingBoard;
   // Phase-level attention items for the "needs your attention" section
   // (YC, 29 Nov 2026).
   attention: PhaseAttention[];
@@ -109,7 +141,7 @@ export async function getDashboardForMembership(
     const round = cohort.rounds.find((r) => r.phase === phase);
     const revision = round?.revision ?? 1;
     if (!open) {
-      attention.push({ phase, state: "PHASE_NOT_OPEN", roundRevision: revision, open });
+      attention.push({ phase, state: "PHASE_NOT_OPEN", roundRevision: revision, open, cancelledNotReplaced: 0 });
       continue;
     }
     const markCount = await prisma.phaseAvailability.count({
@@ -120,6 +152,7 @@ export async function getDashboardForMembership(
       state: markCount > 0 ? "RESPONDED" : "NEEDS_AVAILABILITY",
       roundRevision: revision,
       open,
+      cancelledNotReplaced: 0, // filled below once lessons are known
     });
   }
 
@@ -146,20 +179,50 @@ export async function getDashboardForMembership(
     phase: l.phase,
     position: l.position,
     title: l.title,
-    state: l.assignment ? ("SCHEDULED" as const) : ("UNSCHEDULED" as const),
+    state: l.assignment ? l.assignment.status : ("UNSCHEDULED" as const),
     date: isoDate(l.assignment?.date),
     startTime: isoTime(l.assignment?.startTime),
     endTime: isoTime(l.assignment?.endTime),
   }));
 
+  for (const a of attention) {
+    a.cancelledNotReplaced = lessons.filter((l) => l.phase === a.phase && l.state === "CANCELLED").length;
+  }
+
+  // Every assigned lesson, with its true status, chronological: upcoming
+  // SCHEDULED, delivered HELD and cancelled CANCELLED are all visible as
+  // what they are.
   const scheduled = lessons
-    .filter((l) => l.state === "SCHEDULED")
+    .filter((l) => l.state !== "UNSCHEDULED")
     .sort((a, b) => (a.date ?? "").localeCompare(b.date ?? "") || (a.startTime ?? "").localeCompare(b.startTime ?? ""));
+
+  const { date: today } = await nowInCohort(cohortId);
+  const dates: string[] = [];
+  {
+    const start = new Date(`${today}T00:00:00Z`);
+    for (let i = 0; dates.length < MARKING_WINDOW_MAX_DATES && i < MARKING_WINDOW_WEEKS * 7; i++) {
+      const d = new Date(start.getTime() + i * 86400000);
+      const dow = d.getUTCDay();
+      if (dow === 0 || dow === 6) continue;
+      dates.push(d.toISOString().slice(0, 10));
+    }
+  }
+  const myMarkRows = await prisma.phaseAvailability.findMany({
+    where: { cohortId, membershipId },
+    select: { phase: true, revision: true, date: true, slot: true },
+  });
+  const myMarks: MarkingBoard["myMarks"] = { BASIC: [], ADVANCED: [] };
+  for (const m of myMarkRows) {
+    const revision = cohort.rounds.find((r) => r.phase === m.phase)?.revision ?? 1;
+    if (m.revision !== revision) continue;
+    myMarks[m.phase].push({ date: m.date.toISOString().slice(0, 10), slot: m.slot });
+  }
 
   return {
     cohortId: cohort.id,
     cohortName: cohort.name,
     timezone: cohort.timezone,
+    marking: { dates, myMarks },
     attention,
     scheduled,
     unscheduled: lessons.filter((l) => l.state === "UNSCHEDULED"),

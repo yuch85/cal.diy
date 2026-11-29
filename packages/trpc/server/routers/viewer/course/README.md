@@ -32,14 +32,27 @@ re-flow around the revised dates, keeping phase and position.
 - Session history is EXPLICIT, never inferred from the calendar
   (review finding, 29 Nov 2026): the instructor marks a delivered
   session HELD or a cancelled one CANCELLED
-  (`lessons.setAssignmentStatus`); both survive every re-flow and
-  remaining sessions are scheduled after the last history entry. An
+  (`lessons.setAssignmentStatus`); both survive every re-flow. An
   elapsed date alone marks nothing - a session earlier today is not
   proven delivered, and a past postponed session stays SCHEDULED and
   is re-flowed. A mis-marked lesson is corrected by setting the status
   again. UI may SUGGEST marking elapsed sessions; it never freezes
-  them silently. Only HELD sessions occupy real time: a cancelled
-  session's slot is free to reuse.
+  them silently.
+- Only HELD sessions pin the chronological floor and occupy real
+  time. A CANCELLED occurrence implies no completed teaching: its
+  slot is free to reuse, and it never pushes remaining sessions after
+  its ghost date.
+- A CANCELLED lesson drops out of the teaching sequence until the
+  instructor restores it (`setAssignmentStatus` back to SCHEDULED,
+  then re-propose). This is visible, never silent: the dashboard
+  labels cancelled sessions as cancelled and flags each phase's
+  cancelled-not-replaced count. One assignment row exists per lesson,
+  so restoring and re-flowing OVERWRITES the cancelled row - there is
+  no occurrence audit trail beyond the current row, and nothing here
+  claims one.
+- The read path is never status-blind: dashboard entries carry their
+  true status (SCHEDULED / HELD / CANCELLED / UNSCHEDULED); a
+  cancelled session is never displayed as a live confirmed session.
 - No two sessions overlap in real time: assignments (default or
   override) are checked by actual start/end against held sessions and
   against each other, not just by chronological ordering.
@@ -118,3 +131,24 @@ on the dashboard with no per-response email. On admin confirmation, one
 consolidated summary of all affected sessions. Duplicate requests join
 the open round. Outbox rows are deduplicated per (round revision,
 recipient, kind).
+
+## Participant UI (v1)
+
+`/course/join/[token]` (apps/web/modules/course/ParticipantJoinView.tsx):
+the personal-link page - confirmed sessions with their true status
+(Confirmed / Held / Cancelled), open custom-time proposals with explicit
+yes/no, and the phase-wide availability board over a rolling 6-week
+weekday window (`MARKING_WINDOW_WEEKS`, cohort timezone; instructor-
+defined windows are a future slice). Look and feel follows the ANGEL
+deck language (YC, 29 Nov 2026): Guizang Editorial / Ink Monocle, Ink
+Classic preset - tokens from the PUBLIC Open Design repo, no course
+content. AM/PM marking is presented as alternatives, never two-session
+consent.
+
+## DB verification prep
+
+`scripts/verify-course-db.sh`: read-only checks to run against a real
+database before any live migrate - required tables/constraints/enum
+values, row counts, NULL-email and empty-displayName backfill risk,
+rounds by state, assignments by status. Never mutates; never assumes an
+empty DB.
