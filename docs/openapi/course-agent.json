@@ -3,7 +3,7 @@
   "info": {
     "title": "Course scheduling agent API",
     "version": "1",
-    "description": "Instructor actions for the course scheduling feature, same procedures as the console. Auth: Authorization: Bearer <Cal API key> (personal keys only). Participant-link procedures are not part of this API. This API has no operation that sends email."
+    "description": "Instructor actions for the course scheduling feature, same procedures as the console. Auth: Authorization: Bearer <Cal API key> (personal keys only). Request bodies and the input query parameter are wrapped as { json: <input> }; results are under result.data.json. Responses are sent with Cache-Control: no-store. Participant-link procedures are not part of this API. This API has no operation that sends email."
   },
   "components": {
     "securitySchemes": {
@@ -24,7 +24,31 @@
         ],
         "responses": {
           "200": {
-            "description": "tRPC result envelope: { result: { data } }"
+            "description": "Result envelope; the procedure output is under result.data.json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "json": {},
+                            "meta": {
+                              "type": "object",
+                              "description": "superjson type hints (Dates etc.), optional"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing, malformed, unknown, expired or revoked API key"
@@ -42,23 +66,31 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "properties": {
-                    "cohortId": {
-                      "type": "integer"
-                    },
-                    "phase": {
-                      "type": "string",
-                      "enum": [
-                        "BASIC",
-                        "ADVANCED"
-                      ]
-                    }
-                  },
                   "required": [
-                    "cohortId",
-                    "phase"
+                    "json"
                   ],
-                  "additionalProperties": false
+                  "properties": {
+                    "json": {
+                      "type": "object",
+                      "properties": {
+                        "cohortId": {
+                          "type": "integer"
+                        },
+                        "phase": {
+                          "type": "string",
+                          "enum": [
+                            "BASIC",
+                            "ADVANCED"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "cohortId",
+                        "phase"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
                 }
               }
             }
@@ -76,7 +108,31 @@
         ],
         "responses": {
           "200": {
-            "description": "tRPC result envelope: { result: { data } }"
+            "description": "Result envelope; the procedure output is under result.data.json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "json": {},
+                            "meta": {
+                              "type": "object",
+                              "description": "superjson type hints (Dates etc.), optional"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing, malformed, unknown, expired or revoked API key"
@@ -91,49 +147,57 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "properties": {
-                  "cohortId": {
-                    "type": "integer"
-                  },
-                  "phase": {
-                    "type": "string",
-                    "enum": [
-                      "BASIC",
-                      "ADVANCED"
-                    ]
-                  },
-                  "marks": {
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "properties": {
-                        "date": {
-                          "type": "string",
-                          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
-                        },
-                        "slot": {
-                          "type": "string",
-                          "enum": [
-                            "AM",
-                            "PM"
-                          ]
-                        }
-                      },
-                      "required": [
-                        "date",
-                        "slot"
-                      ],
-                      "additionalProperties": false
-                    },
-                    "maxItems": 200
-                  }
-                },
                 "required": [
-                  "cohortId",
-                  "phase",
-                  "marks"
+                  "json"
                 ],
-                "additionalProperties": false
+                "properties": {
+                  "json": {
+                    "type": "object",
+                    "properties": {
+                      "cohortId": {
+                        "type": "integer"
+                      },
+                      "phase": {
+                        "type": "string",
+                        "enum": [
+                          "BASIC",
+                          "ADVANCED"
+                        ]
+                      },
+                      "marks": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "date": {
+                              "type": "string",
+                              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                            },
+                            "slot": {
+                              "type": "string",
+                              "enum": [
+                                "AM",
+                                "PM"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "date",
+                            "slot"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "maxItems": 200
+                      }
+                    },
+                    "required": [
+                      "cohortId",
+                      "phase",
+                      "marks"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
               }
             }
           }
@@ -150,7 +214,31 @@
         ],
         "responses": {
           "200": {
-            "description": "tRPC result envelope: { result: { data } }"
+            "description": "Result envelope; the procedure output is under result.data.json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "json": {},
+                            "meta": {
+                              "type": "object",
+                              "description": "superjson type hints (Dates etc.), optional"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing, malformed, unknown, expired or revoked API key"
@@ -165,46 +253,54 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "properties": {
-                  "cohortId": {
-                    "type": "integer"
-                  },
-                  "participants": {
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "properties": {
-                        "displayName": {
-                          "type": "string",
-                          "minLength": 1
-                        },
-                        "email": {
-                          "type": "string",
-                          "format": "email"
-                        },
-                        "role": {
-                          "type": "string",
-                          "enum": [
-                            "STUDENT",
-                            "OBSERVER"
-                          ]
-                        }
-                      },
-                      "required": [
-                        "displayName",
-                        "role"
-                      ],
-                      "additionalProperties": false
-                    },
-                    "minItems": 1,
-                    "maxItems": 100
-                  }
-                },
                 "required": [
-                  "cohortId",
-                  "participants"
+                  "json"
                 ],
-                "additionalProperties": false
+                "properties": {
+                  "json": {
+                    "type": "object",
+                    "properties": {
+                      "cohortId": {
+                        "type": "integer"
+                      },
+                      "participants": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "displayName": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "email": {
+                              "type": "string",
+                              "format": "email"
+                            },
+                            "role": {
+                              "type": "string",
+                              "enum": [
+                                "STUDENT",
+                                "OBSERVER"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "displayName",
+                            "role"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "minItems": 1,
+                        "maxItems": 100
+                      }
+                    },
+                    "required": [
+                      "cohortId",
+                      "participants"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
               }
             }
           }
@@ -221,7 +317,31 @@
         ],
         "responses": {
           "200": {
-            "description": "tRPC result envelope: { result: { data } }"
+            "description": "Result envelope; the procedure output is under result.data.json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "json": {},
+                            "meta": {
+                              "type": "object",
+                              "description": "superjson type hints (Dates etc.), optional"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing, malformed, unknown, expired or revoked API key"
@@ -236,21 +356,29 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "properties": {
-                  "name": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 100
-                  },
-                  "timezone": {
-                    "type": "string",
-                    "maxLength": 64
-                  }
-                },
                 "required": [
-                  "name"
+                  "json"
                 ],
-                "additionalProperties": false
+                "properties": {
+                  "json": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100
+                      },
+                      "timezone": {
+                        "type": "string",
+                        "maxLength": 64
+                      }
+                    },
+                    "required": [
+                      "name"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
               }
             }
           }
@@ -267,7 +395,31 @@
         ],
         "responses": {
           "200": {
-            "description": "tRPC result envelope: { result: { data } }"
+            "description": "Result envelope; the procedure output is under result.data.json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "json": {},
+                            "meta": {
+                              "type": "object",
+                              "description": "superjson type hints (Dates etc.), optional"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing, malformed, unknown, expired or revoked API key"
@@ -285,7 +437,13 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "properties": {}
+                  "required": [],
+                  "properties": {
+                    "json": {
+                      "type": "object",
+                      "properties": {}
+                    }
+                  }
                 }
               }
             }
@@ -303,7 +461,31 @@
         ],
         "responses": {
           "200": {
-            "description": "tRPC result envelope: { result: { data } }"
+            "description": "Result envelope; the procedure output is under result.data.json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "json": {},
+                            "meta": {
+                              "type": "object",
+                              "description": "superjson type hints (Dates etc.), optional"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing, malformed, unknown, expired or revoked API key"
@@ -321,15 +503,23 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "properties": {
-                    "cohortId": {
-                      "type": "integer"
-                    }
-                  },
                   "required": [
-                    "cohortId"
+                    "json"
                   ],
-                  "additionalProperties": false
+                  "properties": {
+                    "json": {
+                      "type": "object",
+                      "properties": {
+                        "cohortId": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "cohortId"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
                 }
               }
             }
@@ -347,7 +537,31 @@
         ],
         "responses": {
           "200": {
-            "description": "tRPC result envelope: { result: { data } }"
+            "description": "Result envelope; the procedure output is under result.data.json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "json": {},
+                            "meta": {
+                              "type": "object",
+                              "description": "superjson type hints (Dates etc.), optional"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing, malformed, unknown, expired or revoked API key"
@@ -365,15 +579,23 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "properties": {
-                    "cohortId": {
-                      "type": "integer"
-                    }
-                  },
                   "required": [
-                    "cohortId"
+                    "json"
                   ],
-                  "additionalProperties": false
+                  "properties": {
+                    "json": {
+                      "type": "object",
+                      "properties": {
+                        "cohortId": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "cohortId"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
                 }
               }
             }
@@ -391,7 +613,31 @@
         ],
         "responses": {
           "200": {
-            "description": "tRPC result envelope: { result: { data } }"
+            "description": "Result envelope; the procedure output is under result.data.json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "json": {},
+                            "meta": {
+                              "type": "object",
+                              "description": "superjson type hints (Dates etc.), optional"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing, malformed, unknown, expired or revoked API key"
@@ -406,23 +652,31 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "properties": {
-                  "cohortId": {
-                    "type": "integer"
-                  },
-                  "phase": {
-                    "type": "string",
-                    "enum": [
-                      "BASIC",
-                      "ADVANCED"
-                    ]
-                  }
-                },
                 "required": [
-                  "cohortId",
-                  "phase"
+                  "json"
                 ],
-                "additionalProperties": false
+                "properties": {
+                  "json": {
+                    "type": "object",
+                    "properties": {
+                      "cohortId": {
+                        "type": "integer"
+                      },
+                      "phase": {
+                        "type": "string",
+                        "enum": [
+                          "BASIC",
+                          "ADVANCED"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "cohortId",
+                      "phase"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
               }
             }
           }
@@ -439,7 +693,31 @@
         ],
         "responses": {
           "200": {
-            "description": "tRPC result envelope: { result: { data } }"
+            "description": "Result envelope; the procedure output is under result.data.json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "json": {},
+                            "meta": {
+                              "type": "object",
+                              "description": "superjson type hints (Dates etc.), optional"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing, malformed, unknown, expired or revoked API key"
@@ -457,17 +735,25 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "properties": {
-                    "cohortId": {
-                      "type": "integer",
-                      "exclusiveMinimum": true,
-                      "minimum": 0
-                    }
-                  },
                   "required": [
-                    "cohortId"
+                    "json"
                   ],
-                  "additionalProperties": false
+                  "properties": {
+                    "json": {
+                      "type": "object",
+                      "properties": {
+                        "cohortId": {
+                          "type": "integer",
+                          "exclusiveMinimum": true,
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "cohortId"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
                 }
               }
             }
@@ -485,7 +771,31 @@
         ],
         "responses": {
           "200": {
-            "description": "tRPC result envelope: { result: { data } }"
+            "description": "Result envelope; the procedure output is under result.data.json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "json": {},
+                            "meta": {
+                              "type": "object",
+                              "description": "superjson type hints (Dates etc.), optional"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing, malformed, unknown, expired or revoked API key"
@@ -500,35 +810,43 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "properties": {
-                  "cohortId": {
-                    "type": "integer"
-                  },
-                  "phase": {
-                    "type": "string",
-                    "enum": [
-                      "BASIC",
-                      "ADVANCED"
-                    ]
-                  },
-                  "dates": {
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
-                    },
-                    "minItems": 1,
-                    "maxItems": 200
-                  },
-                  "clear": {
-                    "type": "boolean"
-                  }
-                },
                 "required": [
-                  "cohortId",
-                  "phase"
+                  "json"
                 ],
-                "additionalProperties": false
+                "properties": {
+                  "json": {
+                    "type": "object",
+                    "properties": {
+                      "cohortId": {
+                        "type": "integer"
+                      },
+                      "phase": {
+                        "type": "string",
+                        "enum": [
+                          "BASIC",
+                          "ADVANCED"
+                        ]
+                      },
+                      "dates": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                        },
+                        "minItems": 1,
+                        "maxItems": 200
+                      },
+                      "clear": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "cohortId",
+                      "phase"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
               }
             }
           }
@@ -545,7 +863,31 @@
         ],
         "responses": {
           "200": {
-            "description": "tRPC result envelope: { result: { data } }"
+            "description": "Result envelope; the procedure output is under result.data.json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "json": {},
+                            "meta": {
+                              "type": "object",
+                              "description": "superjson type hints (Dates etc.), optional"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing, malformed, unknown, expired or revoked API key"
@@ -560,28 +902,36 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "properties": {
-                  "cohortId": {
-                    "type": "integer"
-                  },
-                  "membershipId": {
-                    "type": "integer"
-                  },
-                  "displayName": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "email": {
-                    "type": "string",
-                    "format": "email",
-                    "nullable": true
-                  }
-                },
                 "required": [
-                  "cohortId",
-                  "membershipId"
+                  "json"
                 ],
-                "additionalProperties": false
+                "properties": {
+                  "json": {
+                    "type": "object",
+                    "properties": {
+                      "cohortId": {
+                        "type": "integer"
+                      },
+                      "membershipId": {
+                        "type": "integer"
+                      },
+                      "displayName": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "email": {
+                        "type": "string",
+                        "format": "email",
+                        "nullable": true
+                      }
+                    },
+                    "required": [
+                      "cohortId",
+                      "membershipId"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
               }
             }
           }
@@ -598,7 +948,31 @@
         ],
         "responses": {
           "200": {
-            "description": "tRPC result envelope: { result: { data } }"
+            "description": "Result envelope; the procedure output is under result.data.json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "json": {},
+                            "meta": {
+                              "type": "object",
+                              "description": "superjson type hints (Dates etc.), optional"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing, malformed, unknown, expired or revoked API key"
@@ -613,49 +987,57 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "properties": {
-                  "cohortId": {
-                    "type": "integer"
-                  },
-                  "phase": {
-                    "type": "string",
-                    "enum": [
-                      "BASIC",
-                      "ADVANCED"
-                    ]
-                  },
-                  "position": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 100
-                  },
-                  "title": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 200
-                  },
-                  "length": {
-                    "type": "integer",
-                    "minimum": 5,
-                    "maximum": 1440
-                  },
-                  "modePolicy": {
-                    "type": "string",
-                    "enum": [
-                      "PHYSICAL_ONLY",
-                      "ONLINE_ONLY",
-                      "EITHER"
-                    ]
-                  }
-                },
                 "required": [
-                  "cohortId",
-                  "phase",
-                  "position",
-                  "title",
-                  "length"
+                  "json"
                 ],
-                "additionalProperties": false
+                "properties": {
+                  "json": {
+                    "type": "object",
+                    "properties": {
+                      "cohortId": {
+                        "type": "integer"
+                      },
+                      "phase": {
+                        "type": "string",
+                        "enum": [
+                          "BASIC",
+                          "ADVANCED"
+                        ]
+                      },
+                      "position": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 100
+                      },
+                      "title": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "length": {
+                        "type": "integer",
+                        "minimum": 5,
+                        "maximum": 1440
+                      },
+                      "modePolicy": {
+                        "type": "string",
+                        "enum": [
+                          "PHYSICAL_ONLY",
+                          "ONLINE_ONLY",
+                          "EITHER"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "cohortId",
+                      "phase",
+                      "position",
+                      "title",
+                      "length"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
               }
             }
           }
@@ -672,7 +1054,31 @@
         ],
         "responses": {
           "200": {
-            "description": "tRPC result envelope: { result: { data } }"
+            "description": "Result envelope; the procedure output is under result.data.json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "json": {},
+                            "meta": {
+                              "type": "object",
+                              "description": "superjson type hints (Dates etc.), optional"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing, malformed, unknown, expired or revoked API key"
@@ -687,24 +1093,32 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "properties": {
-                  "lessonId": {
-                    "type": "integer"
-                  },
-                  "status": {
-                    "type": "string",
-                    "enum": [
-                      "SCHEDULED",
-                      "HELD",
-                      "CANCELLED"
-                    ]
-                  }
-                },
                 "required": [
-                  "lessonId",
-                  "status"
+                  "json"
                 ],
-                "additionalProperties": false
+                "properties": {
+                  "json": {
+                    "type": "object",
+                    "properties": {
+                      "lessonId": {
+                        "type": "integer"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "SCHEDULED",
+                          "HELD",
+                          "CANCELLED"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "lessonId",
+                      "status"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
               }
             }
           }
@@ -721,7 +1135,31 @@
         ],
         "responses": {
           "200": {
-            "description": "tRPC result envelope: { result: { data } }"
+            "description": "Result envelope; the procedure output is under result.data.json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "json": {},
+                            "meta": {
+                              "type": "object",
+                              "description": "superjson type hints (Dates etc.), optional"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing, malformed, unknown, expired or revoked API key"
@@ -736,31 +1174,39 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "properties": {
-                  "cohortId": {
-                    "type": "integer"
-                  },
-                  "lessonIds": {
-                    "type": "array",
-                    "items": {
-                      "type": "integer"
-                    },
-                    "minItems": 1,
-                    "maxItems": 100
-                  },
-                  "meetingUrl": {
-                    "type": "string",
-                    "maxLength": 2000,
-                    "format": "uri",
-                    "nullable": true
-                  }
-                },
                 "required": [
-                  "cohortId",
-                  "lessonIds",
-                  "meetingUrl"
+                  "json"
                 ],
-                "additionalProperties": false
+                "properties": {
+                  "json": {
+                    "type": "object",
+                    "properties": {
+                      "cohortId": {
+                        "type": "integer"
+                      },
+                      "lessonIds": {
+                        "type": "array",
+                        "items": {
+                          "type": "integer"
+                        },
+                        "minItems": 1,
+                        "maxItems": 100
+                      },
+                      "meetingUrl": {
+                        "type": "string",
+                        "maxLength": 2000,
+                        "format": "uri",
+                        "nullable": true
+                      }
+                    },
+                    "required": [
+                      "cohortId",
+                      "lessonIds",
+                      "meetingUrl"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
               }
             }
           }
@@ -777,7 +1223,31 @@
         ],
         "responses": {
           "200": {
-            "description": "tRPC result envelope: { result: { data } }"
+            "description": "Result envelope; the procedure output is under result.data.json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "json": {},
+                            "meta": {
+                              "type": "object",
+                              "description": "superjson type hints (Dates etc.), optional"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing, malformed, unknown, expired or revoked API key"
@@ -792,23 +1262,31 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "properties": {
-                  "lessonId": {
-                    "type": "integer"
-                  },
-                  "membershipIds": {
-                    "type": "array",
-                    "items": {
-                      "type": "integer"
-                    },
-                    "maxItems": 200
-                  }
-                },
                 "required": [
-                  "lessonId",
-                  "membershipIds"
+                  "json"
                 ],
-                "additionalProperties": false
+                "properties": {
+                  "json": {
+                    "type": "object",
+                    "properties": {
+                      "lessonId": {
+                        "type": "integer"
+                      },
+                      "membershipIds": {
+                        "type": "array",
+                        "items": {
+                          "type": "integer"
+                        },
+                        "maxItems": 200
+                      }
+                    },
+                    "required": [
+                      "lessonId",
+                      "membershipIds"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
               }
             }
           }
@@ -825,7 +1303,31 @@
         ],
         "responses": {
           "200": {
-            "description": "tRPC result envelope: { result: { data } }"
+            "description": "Result envelope; the procedure output is under result.data.json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "json": {},
+                            "meta": {
+                              "type": "object",
+                              "description": "superjson type hints (Dates etc.), optional"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing, malformed, unknown, expired or revoked API key"
@@ -840,19 +1342,27 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "properties": {
-                  "cohortId": {
-                    "type": "integer"
-                  },
-                  "expiresAt": {
-                    "type": "string",
-                    "format": "date-time"
-                  }
-                },
                 "required": [
-                  "cohortId"
+                  "json"
                 ],
-                "additionalProperties": false
+                "properties": {
+                  "json": {
+                    "type": "object",
+                    "properties": {
+                      "cohortId": {
+                        "type": "integer"
+                      },
+                      "expiresAt": {
+                        "type": "string",
+                        "format": "date-time"
+                      }
+                    },
+                    "required": [
+                      "cohortId"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
               }
             }
           }
@@ -869,7 +1379,31 @@
         ],
         "responses": {
           "200": {
-            "description": "tRPC result envelope: { result: { data } }"
+            "description": "Result envelope; the procedure output is under result.data.json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "json": {},
+                            "meta": {
+                              "type": "object",
+                              "description": "superjson type hints (Dates etc.), optional"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing, malformed, unknown, expired or revoked API key"
@@ -887,15 +1421,23 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "properties": {
-                    "cohortId": {
-                      "type": "integer"
-                    }
-                  },
                   "required": [
-                    "cohortId"
+                    "json"
                   ],
-                  "additionalProperties": false
+                  "properties": {
+                    "json": {
+                      "type": "object",
+                      "properties": {
+                        "cohortId": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "cohortId"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
                 }
               }
             }
@@ -913,7 +1455,31 @@
         ],
         "responses": {
           "200": {
-            "description": "tRPC result envelope: { result: { data } }"
+            "description": "Result envelope; the procedure output is under result.data.json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "json": {},
+                            "meta": {
+                              "type": "object",
+                              "description": "superjson type hints (Dates etc.), optional"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing, malformed, unknown, expired or revoked API key"
@@ -928,15 +1494,23 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "properties": {
-                  "linkId": {
-                    "type": "integer"
-                  }
-                },
                 "required": [
-                  "linkId"
+                  "json"
                 ],
-                "additionalProperties": false
+                "properties": {
+                  "json": {
+                    "type": "object",
+                    "properties": {
+                      "linkId": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "linkId"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
               }
             }
           }
@@ -953,7 +1527,31 @@
         ],
         "responses": {
           "200": {
-            "description": "tRPC result envelope: { result: { data } }"
+            "description": "Result envelope; the procedure output is under result.data.json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "json": {},
+                            "meta": {
+                              "type": "object",
+                              "description": "superjson type hints (Dates etc.), optional"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing, malformed, unknown, expired or revoked API key"
@@ -968,59 +1566,67 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "required": [
+                  "json"
+                ],
                 "properties": {
-                  "cohortId": {
-                    "type": "integer"
-                  },
-                  "phase": {
-                    "type": "string",
-                    "enum": [
-                      "BASIC",
-                      "ADVANCED"
-                    ]
-                  },
-                  "slots": {
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "properties": {
-                        "lessonId": {
-                          "type": "integer"
-                        },
-                        "date": {
-                          "type": "string",
-                          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
-                        },
-                        "slot": {
-                          "type": "string",
-                          "enum": [
-                            "AM",
-                            "PM"
-                          ]
-                        },
-                        "proposalId": {
-                          "type": "integer"
+                  "json": {
+                    "type": "object",
+                    "properties": {
+                      "cohortId": {
+                        "type": "integer"
+                      },
+                      "phase": {
+                        "type": "string",
+                        "enum": [
+                          "BASIC",
+                          "ADVANCED"
+                        ]
+                      },
+                      "slots": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "lessonId": {
+                              "type": "integer"
+                            },
+                            "date": {
+                              "type": "string",
+                              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                            },
+                            "slot": {
+                              "type": "string",
+                              "enum": [
+                                "AM",
+                                "PM"
+                              ]
+                            },
+                            "proposalId": {
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "lessonId",
+                            "date"
+                          ],
+                          "additionalProperties": false
                         }
                       },
-                      "required": [
-                        "lessonId",
-                        "date"
-                      ],
-                      "additionalProperties": false
-                    }
-                  },
-                  "allowSameDay": {
-                    "type": "boolean"
-                  },
-                  "proposalHash": {
-                    "type": "string"
+                      "allowSameDay": {
+                        "type": "boolean"
+                      },
+                      "proposalHash": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "cohortId",
+                      "phase"
+                    ],
+                    "additionalProperties": false
                   }
-                },
-                "required": [
-                  "cohortId",
-                  "phase"
-                ],
-                "additionalProperties": false
+                }
               }
             }
           }
@@ -1037,7 +1643,31 @@
         ],
         "responses": {
           "200": {
-            "description": "tRPC result envelope: { result: { data } }"
+            "description": "Result envelope; the procedure output is under result.data.json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "json": {},
+                            "meta": {
+                              "type": "object",
+                              "description": "superjson type hints (Dates etc.), optional"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing, malformed, unknown, expired or revoked API key"
@@ -1052,24 +1682,32 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "properties": {
-                  "proposalId": {
-                    "type": "integer"
-                  },
-                  "decision": {
-                    "type": "string",
-                    "enum": [
-                      "ACCEPTED",
-                      "DECLINED",
-                      "WITHDRAWN"
-                    ]
-                  }
-                },
                 "required": [
-                  "proposalId",
-                  "decision"
+                  "json"
                 ],
-                "additionalProperties": false
+                "properties": {
+                  "json": {
+                    "type": "object",
+                    "properties": {
+                      "proposalId": {
+                        "type": "integer"
+                      },
+                      "decision": {
+                        "type": "string",
+                        "enum": [
+                          "ACCEPTED",
+                          "DECLINED",
+                          "WITHDRAWN"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "proposalId",
+                      "decision"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
               }
             }
           }
@@ -1086,7 +1724,31 @@
         ],
         "responses": {
           "200": {
-            "description": "tRPC result envelope: { result: { data } }"
+            "description": "Result envelope; the procedure output is under result.data.json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "json": {},
+                            "meta": {
+                              "type": "object",
+                              "description": "superjson type hints (Dates etc.), optional"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing, malformed, unknown, expired or revoked API key"
@@ -1101,23 +1763,31 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "properties": {
-                  "cohortId": {
-                    "type": "integer"
-                  },
-                  "phase": {
-                    "type": "string",
-                    "enum": [
-                      "BASIC",
-                      "ADVANCED"
-                    ]
-                  }
-                },
                 "required": [
-                  "cohortId",
-                  "phase"
+                  "json"
                 ],
-                "additionalProperties": false
+                "properties": {
+                  "json": {
+                    "type": "object",
+                    "properties": {
+                      "cohortId": {
+                        "type": "integer"
+                      },
+                      "phase": {
+                        "type": "string",
+                        "enum": [
+                          "BASIC",
+                          "ADVANCED"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "cohortId",
+                      "phase"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
               }
             }
           }
@@ -1134,7 +1804,31 @@
         ],
         "responses": {
           "200": {
-            "description": "tRPC result envelope: { result: { data } }"
+            "description": "Result envelope; the procedure output is under result.data.json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "json": {},
+                            "meta": {
+                              "type": "object",
+                              "description": "superjson type hints (Dates etc.), optional"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing, malformed, unknown, expired or revoked API key"
@@ -1149,38 +1843,46 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "properties": {
-                  "cohortId": {
-                    "type": "integer"
-                  },
-                  "phase": {
-                    "type": "string",
-                    "enum": [
-                      "BASIC",
-                      "ADVANCED"
-                    ]
-                  },
-                  "date": {
-                    "type": "string",
-                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
-                  },
-                  "startTime": {
-                    "type": "string",
-                    "pattern": "^\\d{2}:\\d{2}$"
-                  },
-                  "endTime": {
-                    "type": "string",
-                    "pattern": "^\\d{2}:\\d{2}$"
-                  }
-                },
                 "required": [
-                  "cohortId",
-                  "phase",
-                  "date",
-                  "startTime",
-                  "endTime"
+                  "json"
                 ],
-                "additionalProperties": false
+                "properties": {
+                  "json": {
+                    "type": "object",
+                    "properties": {
+                      "cohortId": {
+                        "type": "integer"
+                      },
+                      "phase": {
+                        "type": "string",
+                        "enum": [
+                          "BASIC",
+                          "ADVANCED"
+                        ]
+                      },
+                      "date": {
+                        "type": "string",
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                      },
+                      "startTime": {
+                        "type": "string",
+                        "pattern": "^\\d{2}:\\d{2}$"
+                      },
+                      "endTime": {
+                        "type": "string",
+                        "pattern": "^\\d{2}:\\d{2}$"
+                      }
+                    },
+                    "required": [
+                      "cohortId",
+                      "phase",
+                      "date",
+                      "startTime",
+                      "endTime"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
               }
             }
           }
@@ -1197,7 +1899,31 @@
         ],
         "responses": {
           "200": {
-            "description": "tRPC result envelope: { result: { data } }"
+            "description": "Result envelope; the procedure output is under result.data.json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "json": {},
+                            "meta": {
+                              "type": "object",
+                              "description": "superjson type hints (Dates etc.), optional"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing, malformed, unknown, expired or revoked API key"
@@ -1212,23 +1938,31 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "properties": {
-                  "cohortId": {
-                    "type": "integer"
-                  },
-                  "phase": {
-                    "type": "string",
-                    "enum": [
-                      "BASIC",
-                      "ADVANCED"
-                    ]
-                  }
-                },
                 "required": [
-                  "cohortId",
-                  "phase"
+                  "json"
                 ],
-                "additionalProperties": false
+                "properties": {
+                  "json": {
+                    "type": "object",
+                    "properties": {
+                      "cohortId": {
+                        "type": "integer"
+                      },
+                      "phase": {
+                        "type": "string",
+                        "enum": [
+                          "BASIC",
+                          "ADVANCED"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "cohortId",
+                      "phase"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
               }
             }
           }
@@ -1245,7 +1979,31 @@
         ],
         "responses": {
           "200": {
-            "description": "tRPC result envelope: { result: { data } }"
+            "description": "Result envelope; the procedure output is under result.data.json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "json": {},
+                            "meta": {
+                              "type": "object",
+                              "description": "superjson type hints (Dates etc.), optional"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing, malformed, unknown, expired or revoked API key"
@@ -1260,19 +2018,27 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "properties": {
-                  "proposalId": {
-                    "type": "integer"
-                  },
-                  "available": {
-                    "type": "boolean"
-                  }
-                },
                 "required": [
-                  "proposalId",
-                  "available"
+                  "json"
                 ],
-                "additionalProperties": false
+                "properties": {
+                  "json": {
+                    "type": "object",
+                    "properties": {
+                      "proposalId": {
+                        "type": "integer"
+                      },
+                      "available": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "proposalId",
+                      "available"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
               }
             }
           }
