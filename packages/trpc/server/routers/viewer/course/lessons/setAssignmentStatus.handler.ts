@@ -12,9 +12,10 @@ type Ctx = {
   };
 };
 
-// A cancelled item keeps its stored interval. If the lesson's length was
-// edited since, restoring would silently revive the old end time, so it is
-// refused: the item must be re-proposed with the new length.
+// A cancelled item keeps its stored interval. If that interval no longer
+// equals the lesson's length (edited since, or a custom-time window of a
+// different size), restoring would revive an incompatible time, so it is
+// refused (conservative: a custom window is refused even if unedited): the item must be re-proposed.
 export function restoreIntervalMatchesLength(
   a: { startTime: Date; endTime: Date },
   length: number
@@ -44,7 +45,7 @@ export const setAssignmentStatusHandler = async ({ ctx, input }: Ctx & { input: 
   if (input.status === "SCHEDULED" && !restoreIntervalMatchesLength(lesson.assignment, lesson.length)) {
     throw new TRPCError({
       code: "CONFLICT",
-      message: "This item's length changed after its date was set. Re-propose it instead of restoring the old time",
+      message: "The stored time does not fit this item's current length. Re-propose it instead of restoring the old time",
     });
   }
   return prisma.lessonAssignment.update({
