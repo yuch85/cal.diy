@@ -3,14 +3,17 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import superjson from "superjson";
 
-import type { RouterInputs, RouterOutputs } from "@calcom/trpc/react";
+import type { coursePublicRouter } from "@calcom/trpc/server/routers/publicViewer/course/_router";
+import type { inferRouterInputs, inferRouterOutputs } from "@trpc/server";
 
 // Portal calls to the participant agent route. The personal link token
 // travels ONLY as an Authorization header, over POST, to a route that
 // answers no-store. It is never put in a request URL or query string, so
 // it cannot land in access logs, browser history, or shared cache keys.
-type Course = RouterInputs["public"]["course"];
-type CourseOut = RouterOutputs["public"]["course"];
+// The root AppRouter only mounts `viewer`, so the participant surface is typed
+// from its own router rather than RouterInputs["public"].
+type Course = inferRouterInputs<typeof coursePublicRouter>;
+type CourseOut = inferRouterOutputs<typeof coursePublicRouter>;
 type WithoutToken<T> = Omit<T, "token">;
 
 export class ParticipantApiError extends Error {

@@ -80,7 +80,7 @@ export default function ParticipantJoinView({ token }: { token: string }) {
   };
 
   const save = async (phase: Phase) => {
-    const list: Mark[] = [...marks[phase]].map((k) => {
+    const list: Mark[] = Array.from(marks[phase]).map((k) => {
       const [date, slot] = k.split("#");
       return { date, slot: slot as Slot };
     });

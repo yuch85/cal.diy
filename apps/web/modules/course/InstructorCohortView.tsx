@@ -178,7 +178,7 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
   const applyMeetingUrl = async (url: string | null) => {
     if (urlSel.size === 0) return;
     try {
-      await setMeetingUrls.mutateAsync({ cohortId, lessonIds: [...urlSel], meetingUrl: url });
+      await setMeetingUrls.mutateAsync({ cohortId, lessonIds: Array.from(urlSel), meetingUrl: url });
       setMessage(url ? "Meeting link set on the selected sessions." : "Meeting link cleared on the selected sessions.");
       setUrlSel(new Set());
       setUrlDraft("");
