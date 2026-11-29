@@ -20,7 +20,8 @@ npx prisma@6.16.1 migrate diff \
   --script > "$REGEN"
 for f in packages/prisma/migrations/20261129080000_course_phase_wide_v2/migration.sql \
          packages/prisma/migrations/20261129090000_course_membership_email_dedupe/migration.sql \
-         packages/prisma/migrations/20261129100000_lesson_assignment_status/migration.sql; do
+         packages/prisma/migrations/20261129100000_lesson_assignment_status/migration.sql \
+         packages/prisma/migrations/20261129110000_phase_offered_date/migration.sql; do
   cat "$f" >> "$CONCAT"
 done
 python3 - "$REGEN" "$CONCAT" <<'PYEOF'

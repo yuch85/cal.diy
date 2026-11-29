@@ -72,8 +72,15 @@ export const MARKING_WINDOW_WEEKS = 6;
 export const MARKING_WINDOW_MAX_DATES = 30;
 
 export type MarkingBoard = {
-  // Candidate dates participants can mark, YYYY-MM-DD cohort wall-clock.
-  dates: string[];
+  // Candidate dates participants can mark per phase, YYYY-MM-DD cohort
+  // wall-clock. When the instructor has defined offered dates for a
+  // phase, this IS that set (provisional=false). Phases with no offered
+  // dates get [] and cannot be marked. When NO offered dates exist in
+  // the cohort at all, both phases get the rolling weekday window, a
+  // provisional convenience that never replaces instructor-defined
+  // dates (provisional=true).
+  datesByPhase: Record<"BASIC" | "ADVANCED", string[]>;
+  provisional: boolean;
   // This membership's marks at each phase's CURRENT round revision
   // (older revisions are audit-only after a reschedule).
   myMarks: Record<"BASIC" | "ADVANCED", { date: string; slot: "AM" | "PM" }[]>;
@@ -196,16 +203,32 @@ export async function getDashboardForMembership(
     .filter((l) => l.state !== "UNSCHEDULED")
     .sort((a, b) => (a.date ?? "").localeCompare(b.date ?? "") || (a.startTime ?? "").localeCompare(b.startTime ?? ""));
 
-  const { date: today } = await nowInCohort(cohortId);
-  const dates: string[] = [];
-  {
+  const offeredRows = await prisma.phaseOfferedDate.findMany({
+    where: { cohortId },
+    select: { phase: true, date: true },
+    orderBy: { date: "asc" },
+  });
+  let datesByPhase: MarkingBoard["datesByPhase"];
+  let provisional: boolean;
+  if (offeredRows.length > 0) {
+    datesByPhase = { BASIC: [], ADVANCED: [] };
+    for (const o of offeredRows) {
+      const phase = o.phase as keyof MarkingBoard["datesByPhase"];
+      datesByPhase[phase].push(o.date.toISOString().slice(0, 10));
+    }
+    provisional = false;
+  } else {
+    const { date: today } = await nowInCohort(cohortId);
+    const windowDates: string[] = [];
     const start = new Date(`${today}T00:00:00Z`);
-    for (let i = 0; dates.length < MARKING_WINDOW_MAX_DATES && i < MARKING_WINDOW_WEEKS * 7; i++) {
+    for (let i = 0; windowDates.length < MARKING_WINDOW_MAX_DATES && i < MARKING_WINDOW_WEEKS * 7; i++) {
       const d = new Date(start.getTime() + i * 86400000);
       const dow = d.getUTCDay();
       if (dow === 0 || dow === 6) continue;
-      dates.push(d.toISOString().slice(0, 10));
+      windowDates.push(d.toISOString().slice(0, 10));
     }
+    datesByPhase = { BASIC: windowDates, ADVANCED: windowDates };
+    provisional = true;
   }
   const myMarkRows = await prisma.phaseAvailability.findMany({
     where: { cohortId, membershipId },
@@ -222,7 +245,7 @@ export async function getDashboardForMembership(
     cohortId: cohort.id,
     cohortName: cohort.name,
     timezone: cohort.timezone,
-    marking: { dates, myMarks },
+    marking: { datesByPhase, provisional, myMarks },
     attention,
     scheduled,
     unscheduled: lessons.filter((l) => l.state === "UNSCHEDULED"),

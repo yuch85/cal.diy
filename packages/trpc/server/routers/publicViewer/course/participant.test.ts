@@ -5,6 +5,7 @@ const prismaMock = {
   coursePhaseOpening: { findUnique: vi.fn() },
   phaseSchedulingRound: { upsert: vi.fn() },
   phaseAvailability: { deleteMany: vi.fn(), createMany: vi.fn() },
+  phaseOfferedDate: { findMany: vi.fn() },
   $transaction: vi.fn(async (arg: unknown) => {
     if (Array.isArray(arg)) return Promise.all(arg);
     return (arg as (p: typeof prismaMock) => unknown)(prismaMock);
@@ -26,6 +27,7 @@ function happyPath() {
   prismaMock.phaseSchedulingRound.upsert.mockResolvedValue({ id: 3, revision: 2 });
   prismaMock.phaseAvailability.deleteMany.mockResolvedValue({ count: 1 });
   prismaMock.phaseAvailability.createMany.mockResolvedValue({ count: 2 });
+  prismaMock.phaseOfferedDate.findMany.mockResolvedValue([]); // no instructor-defined set: marking open
 }
 
 const input = {

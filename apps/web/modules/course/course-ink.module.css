@@ -167,3 +167,17 @@
   text-transform: uppercase;
   color: rgba(var(--ink-rgb), 0.5);
 }
+
+@media (max-width: 640px) {
+  .sessionRow {
+    flex-direction: column;
+    gap: 6px;
+  }
+  .sessionRow .actions {
+    margin-top: 4px;
+    flex-wrap: wrap;
+  }
+  .grid {
+    font-size: 13px;
+  }
+}

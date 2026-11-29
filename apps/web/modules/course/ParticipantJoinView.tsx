@@ -142,7 +142,7 @@ export default function ParticipantJoinView({ token }: { token: string }) {
             <h2 className={styles.sectionTitle}>Proposed times - your answer counts</h2>
             <hr className={styles.hairline} />
             <p className={styles.muted}>
-              A custom time only happens if everyone explicitly agrees to the exact time.
+              A custom time only happens if every compulsory attendee explicitly agrees to the exact time.
             </p>
             {d.proposals.map((p) => (
               <div className={styles.sessionRow} key={p.proposalId}>
@@ -172,11 +172,17 @@ export default function ParticipantJoinView({ token }: { token: string }) {
           <section className={styles.section} key={phase}>
             <h2 className={styles.sectionTitle}>{PHASE_LABEL[phase]} - your availability</h2>
             <hr className={styles.hairline} />
+            {d.marking.provisional && (
+              <p className={styles.muted}>Provisional date window - your instructor has not set the offered dates yet.</p>
+            )}
             <div className={styles.grid}>
               <div className={`${styles.cell} ${styles.head}`}>Date</div>
               <div className={`${styles.cell} ${styles.head}`}>Morning {SLOT_LABEL.AM}</div>
               <div className={`${styles.cell} ${styles.head}`}>Afternoon {SLOT_LABEL.PM}</div>
-              {d.marking.dates.map((date) => (
+              {d.marking.datesByPhase[phase].length === 0 && (
+                <p className={styles.muted}>No dates offered for this phase yet - your instructor will add them.</p>
+              )}
+              {d.marking.datesByPhase[phase].map((date) => (
                 <FragmentRow
                   key={date}
                   date={date}
