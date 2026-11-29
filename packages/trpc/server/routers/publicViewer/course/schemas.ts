@@ -27,3 +27,9 @@ export const ZParticipantRespondToProposalInputSchema = z.object({
   available: z.boolean(),
 });
 export type TParticipantRespondToProposalInputSchema = z.infer<typeof ZParticipantRespondToProposalInputSchema>;
+
+export const ZParticipantSetEmailInputSchema = z.object({
+  token: z.string().min(1),
+  email: z.string().email(),
+});
+export type TParticipantSetEmailInputSchema = z.infer<typeof ZParticipantSetEmailInputSchema>;

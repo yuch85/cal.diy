@@ -24,9 +24,13 @@ export default function ParticipantJoinView({ token }: { token: string }) {
   const dashboard = trpc.public.course.dashboard.useQuery({ token });
   const setAvailability = trpc.public.course.setAvailability.useMutation();
   const respondToProposal = trpc.public.course.respondToProposal.useMutation();
+  const setEmail = trpc.public.course.setEmail.useMutation();
+  const confirmEmail = trpc.public.course.confirmEmail.useMutation();
 
   const [marks, setMarks] = useState<Record<Phase, Set<string>>>({ BASIC: new Set(), ADVANCED: new Set() });
   const [saved, setSaved] = useState<string | null>(null);
+  const [emailDraft, setEmailDraft] = useState("");
+  const [emailMsg, setEmailMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (!dashboard.data) return;
@@ -34,6 +38,7 @@ export default function ParticipantJoinView({ token }: { token: string }) {
       BASIC: new Set(dashboard.data.marking.myMarks.BASIC.map(markKey)),
       ADVANCED: new Set(dashboard.data.marking.myMarks.ADVANCED.map(markKey)),
     });
+    setEmailDraft(dashboard.data.profile.email ?? "");
   }, [dashboard.data]);
 
   const openPhases = useMemo(
@@ -94,6 +99,27 @@ export default function ParticipantJoinView({ token }: { token: string }) {
     await dashboard.refetch();
   };
 
+  const saveEmail = async () => {
+    setEmailMsg(null);
+    try {
+      await setEmail.mutateAsync({ token, email: emailDraft.trim() });
+      setEmailMsg("Saved. Check the address, then confirm it below.");
+      await dashboard.refetch();
+    } catch {
+      setEmailMsg("Could not save that address - check it and try again.");
+    }
+  };
+
+  const confirmMyEmail = async () => {
+    setEmailMsg(null);
+    try {
+      await confirmEmail.mutateAsync({ token });
+      await dashboard.refetch();
+    } catch {
+      setEmailMsg("Could not confirm yet - try again.");
+    }
+  };
+
   return (
     <div className={styles.shell}>
       <div className={styles.inner}>
@@ -117,6 +143,37 @@ export default function ParticipantJoinView({ token }: { token: string }) {
             will propose new dates.
           </div>
         )}
+
+        <section className={styles.section}>
+          <h2 className={styles.sectionTitle}>Your details</h2>
+          <hr className={styles.hairline} />
+          <p className={styles.muted}>
+            {d.profile.displayName} - course notices go to the email below once your instructor turns them on.
+            Without one, your instructor reaches you directly.
+          </p>
+          <div className={styles.actions}>
+            <input
+              className={styles.input}
+              type="email"
+              value={emailDraft}
+              placeholder="you@example.com"
+              onChange={(e) => setEmailDraft(e.target.value)}
+            />
+            <button
+              className={styles.primary}
+              disabled={setEmail.isPending || emailDraft.trim() === (d.profile.email ?? "")}
+              onClick={saveEmail}>
+              Save email
+            </button>
+            {d.profile.email && !d.profile.emailConfirmed && (
+              <button className={styles.ghost} disabled={confirmEmail.isPending} onClick={confirmMyEmail}>
+                This address is correct
+              </button>
+            )}
+            {d.profile.email && d.profile.emailConfirmed && <span className={styles.tag}>Email confirmed</span>}
+          </div>
+          {emailMsg && <p className={styles.muted}>{emailMsg}</p>}
+        </section>
 
         <section className={styles.section}>
           <h2 className={styles.sectionTitle}>Your sessions</h2>

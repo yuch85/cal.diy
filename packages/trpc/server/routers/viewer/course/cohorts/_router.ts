@@ -3,10 +3,12 @@ import { router } from "../../../../trpc";
 
 import { ZAddParticipantsInputSchema } from "./addParticipants.schema";
 import { ZCreateCohortInputSchema } from "./createCohort.schema";
+import { ZListParticipantsInputSchema } from "./listParticipants.schema";
 import { ZMyDashboardInputSchema } from "./myDashboard.schema";
 import { ZSetOfferedDatesInputSchema } from "./setOfferedDates.schema";
 import { ZOpenPhaseInputSchema } from "./openPhase.schema";
 import { ZPreviewNoticesInputSchema } from "./previewNotices.schema";
+import { ZUpdateParticipantInputSchema } from "./updateParticipant.schema";
 
 export const cohortsRouter = router({
   create: authedProcedure.input(ZCreateCohortInputSchema).mutation(async ({ ctx, input }) => {
@@ -29,6 +31,16 @@ export const cohortsRouter = router({
   addParticipants: authedProcedure.input(ZAddParticipantsInputSchema).mutation(async ({ ctx, input }) => {
     const { addParticipantsHandler } = await import("./addParticipants.handler");
     return addParticipantsHandler({ ctx, input });
+  }),
+
+  listParticipants: authedProcedure.input(ZListParticipantsInputSchema).query(async ({ ctx, input }) => {
+    const { listParticipantsHandler } = await import("./listParticipants.handler");
+    return listParticipantsHandler({ ctx, input });
+  }),
+
+  updateParticipant: authedProcedure.input(ZUpdateParticipantInputSchema).mutation(async ({ ctx, input }) => {
+    const { updateParticipantHandler } = await import("./updateParticipant.handler");
+    return updateParticipantHandler({ ctx, input });
   }),
 
   openPhase: authedProcedure.input(ZOpenPhaseInputSchema).mutation(async ({ ctx, input }) => {

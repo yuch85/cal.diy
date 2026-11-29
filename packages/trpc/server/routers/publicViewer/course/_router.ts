@@ -4,6 +4,7 @@ import { router } from "../../../trpc";
 import {
   ZParticipantRespondToProposalInputSchema,
   ZParticipantSetAvailabilityInputSchema,
+  ZParticipantSetEmailInputSchema,
   ZParticipantTokenInputSchema,
 } from "./schemas";
 
@@ -34,6 +35,16 @@ export const coursePublicProcedures = {
       const { participantRespondToProposalHandler } = await import("./respondToProposal.handler");
       return participantRespondToProposalHandler({ input });
     }),
+
+  setEmail: publicProcedure.input(ZParticipantSetEmailInputSchema).mutation(async ({ input }) => {
+    const { participantSetEmailHandler } = await import("./setEmail.handler");
+    return participantSetEmailHandler({ input });
+  }),
+
+  confirmEmail: publicProcedure.input(ZParticipantTokenInputSchema).mutation(async ({ input }) => {
+    const { participantConfirmEmailHandler } = await import("./confirmEmail.handler");
+    return participantConfirmEmailHandler({ input });
+  }),
 };
 
 export const coursePublicRouter = router(coursePublicProcedures);

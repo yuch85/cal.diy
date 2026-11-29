@@ -2972,6 +2972,11 @@ model CourseMembership {
   // needs no Cal account.
   displayName String
   email       String?
+  // Set when the participant confirms the saved email on their own
+  // portal (no verification email is sent; dispatch to unconfirmed
+  // addresses is a dispatch-gate decision, not assumed here). Cleared
+  // whenever the email changes.
+  emailConfirmedAt DateTime?
   // Linked Cal account when the participant has one (the instructor does).
   user        User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
   userId      Int?

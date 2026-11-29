@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const useQuery = vi.fn();
 const setAvailabilityMutate = vi.fn();
 const respondMutate = vi.fn();
+const setEmailMutate = vi.fn();
+const confirmEmailMutate = vi.fn();
 
 vi.mock("app/_trpc/trpc", () => ({
   trpc: {
@@ -16,6 +18,12 @@ vi.mock("app/_trpc/trpc", () => ({
         respondToProposal: {
           useMutation: () => ({ mutateAsync: respondMutate, isPending: false, error: null }),
         },
+        setEmail: {
+          useMutation: () => ({ mutateAsync: setEmailMutate, isPending: false, error: null }),
+        },
+        confirmEmail: {
+          useMutation: () => ({ mutateAsync: confirmEmailMutate, isPending: false, error: null }),
+        },
       },
     },
   },
@@ -27,6 +35,7 @@ const dashboardData = {
   cohortId: 1,
   cohortName: "Angel Academy Jan 2027",
   timezone: "Asia/Singapore",
+  profile: { displayName: "Alice", email: null as string | null, emailConfirmed: false },
   marking: {
     datesByPhase: { BASIC: ["2027-01-05", "2027-01-06"], ADVANCED: [] },
     provisional: false,
@@ -151,5 +160,38 @@ describe("ParticipantJoinView", () => {
     render(<ParticipantJoinView token="tok" />);
     fireEvent.click(screen.getByRole("button", { name: "Works for me" }));
     await waitFor(() => expect(respondMutate).toHaveBeenCalledWith({ token: "tok", proposalId: 5, available: true }));
+  });
+
+  it("saves the participant's own email from the details card", async () => {
+    useQuery.mockReturnValue({ isPending: false, data: dashboardData, error: null, refetch: vi.fn() });
+    render(<ParticipantJoinView token="tok" />);
+    const input = screen.getByPlaceholderText("you@example.com");
+    fireEvent.change(input, { target: { value: "alice@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save email" }));
+    await waitFor(() =>
+      expect(setEmailMutate).toHaveBeenCalledWith({ token: "tok", email: "alice@example.com" })
+    );
+    // No confirmation button while no address is saved.
+    expect(screen.queryByRole("button", { name: "This address is correct" })).toBeNull();
+  });
+
+  it("shows the confirm action for a saved unconfirmed address, and the confirmed tag once confirmed", async () => {
+    const unconfirmed = {
+      ...dashboardData,
+      profile: { displayName: "Alice", email: "alice@example.com", emailConfirmed: false },
+    };
+    useQuery.mockReturnValue({ isPending: false, data: unconfirmed, error: null, refetch: vi.fn() });
+    const { unmount } = render(<ParticipantJoinView token="tok" />);
+    fireEvent.click(screen.getByRole("button", { name: "This address is correct" }));
+    await waitFor(() => expect(confirmEmailMutate).toHaveBeenCalledWith({ token: "tok" }));
+    unmount();
+    const confirmed = {
+      ...dashboardData,
+      profile: { displayName: "Alice", email: "alice@example.com", emailConfirmed: true },
+    };
+    useQuery.mockReturnValue({ isPending: false, data: confirmed, error: null, refetch: vi.fn() });
+    render(<ParticipantJoinView token="tok" />);
+    expect(screen.getByText("Email confirmed")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "This address is correct" })).toBeNull();
   });
 });

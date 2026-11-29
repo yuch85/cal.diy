@@ -24,6 +24,9 @@ const minToLabel = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")
 // (proposalHash). Session history is explicit: held/cancelled buttons.
 export default function InstructorCohortView({ cohortId }: { cohortId: number }) {
   const dashboard = trpc.viewer.course.cohorts.myDashboard.useQuery({ cohortId });
+  const participants = trpc.viewer.course.cohorts.listParticipants.useQuery({ cohortId });
+  const addParticipants = trpc.viewer.course.cohorts.addParticipants.useMutation();
+  const updateParticipant = trpc.viewer.course.cohorts.updateParticipant.useMutation();
   const setOfferedDates = trpc.viewer.course.cohorts.setOfferedDates.useMutation();
   const proposeSchedule = trpc.viewer.course.rounds.proposeSchedule.useMutation();
   const confirmSchedule = trpc.viewer.course.rounds.confirmSchedule.useMutation();
@@ -33,6 +36,10 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
   const [offeredDraft, setOfferedDraft] = useState<Partial<Record<Phase, string>>>({});
   const [proposed, setProposed] = useState<ProposedSet | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [newName, setNewName] = useState("");
+  const [newEmail, setNewEmail] = useState("");
+  const [newRole, setNewRole] = useState<"STUDENT" | "OBSERVER">("STUDENT");
+  const [editing, setEditing] = useState<{ id: number; name: string; email: string } | null>(null);
 
   if (dashboard.isPending) {
     return (
@@ -107,6 +114,46 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
     try {
       await setAssignmentStatus.mutateAsync({ lessonId, status });
       await dashboard.refetch();
+    } catch (e) {
+      fail(e);
+    }
+  };
+
+  const addParticipant = async () => {
+    setMessage(null);
+    try {
+      const r = await addParticipants.mutateAsync({
+        cohortId,
+        participants: [
+          { displayName: newName.trim(), role: newRole, ...(newEmail.trim() ? { email: newEmail.trim() } : {}) },
+        ],
+      });
+      setMessage(
+        r.existing.length > 0
+          ? `${newName.trim()} is already a participant - existing entry kept.`
+          : `${newName.trim()} added. Hand them their personal link from the links list.`
+      );
+      setNewName("");
+      setNewEmail("");
+      await participants.refetch();
+    } catch (e) {
+      fail(e);
+    }
+  };
+
+  const saveEdit = async () => {
+    if (!editing) return;
+    setMessage(null);
+    try {
+      await updateParticipant.mutateAsync({
+        cohortId,
+        membershipId: editing.id,
+        displayName: editing.name.trim(),
+        email: editing.email.trim() ? editing.email.trim() : null,
+      });
+      setEditing(null);
+      setMessage("Participant updated. A changed email needs the participant to confirm it on their link.");
+      await participants.refetch();
     } catch (e) {
       fail(e);
     }
@@ -236,6 +283,91 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
             </section>
           );
         })}
+
+        <section className={styles.section}>
+          <h2 className={styles.sectionTitle}>Participants</h2>
+          <hr className={styles.hairline} />
+          {(participants.data?.participants ?? []).map((p) => (
+            <div className={styles.sessionRow} key={p.membershipId}>
+              {editing?.id === p.membershipId ? (
+                <>
+                  <span className={styles.actions}>
+                    <input
+                      className={styles.input}
+                      value={editing.name}
+                      onChange={(e) => setEditing({ ...editing, name: e.target.value })}
+                    />
+                    <input
+                      className={styles.input}
+                      type="email"
+                      placeholder="email (optional)"
+                      value={editing.email}
+                      onChange={(e) => setEditing({ ...editing, email: e.target.value })}
+                    />
+                  </span>
+                  <span className={styles.actions}>
+                    <button className={styles.primary} disabled={updateParticipant.isPending} onClick={saveEdit}>
+                      Save
+                    </button>
+                    <button className={styles.ghost} onClick={() => setEditing(null)}>
+                      Cancel
+                    </button>
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span>
+                    {p.displayName} <span className={styles.muted}>({p.role.toLowerCase()})</span>
+                    {p.email ? ` - ${p.email}` : " - no email"}
+                  </span>
+                  <span className={styles.actions}>
+                    {p.email && p.emailConfirmed && <span className={styles.tag}>Email confirmed</span>}
+                    {p.email && !p.emailConfirmed && <span className={styles.tag}>Unconfirmed</span>}
+                    {!p.accountLinked && (
+                      <button
+                        className={styles.ghost}
+                        onClick={() => setEditing({ id: p.membershipId, name: p.displayName, email: p.email ?? "" })}>
+                        Edit
+                      </button>
+                    )}
+                  </span>
+                </>
+              )}
+            </div>
+          ))}
+          <p className={styles.muted}>
+            Add a participant. Email is optional - without one you reach them by handing them their personal link
+            directly. Notices stay off until you approve the wording.
+          </p>
+          <div className={styles.actions}>
+            <input
+              className={styles.input}
+              placeholder="Full name"
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+            />
+            <input
+              className={styles.input}
+              type="email"
+              placeholder="email (optional)"
+              value={newEmail}
+              onChange={(e) => setNewEmail(e.target.value)}
+            />
+            <select
+              className={styles.input}
+              value={newRole}
+              onChange={(e) => setNewRole(e.target.value as "STUDENT" | "OBSERVER")}>
+              <option value="STUDENT">Student</option>
+              <option value="OBSERVER">Observer</option>
+            </select>
+            <button
+              className={styles.primary}
+              disabled={addParticipants.isPending || newName.trim().length === 0}
+              onClick={addParticipant}>
+              Add
+            </button>
+          </div>
+        </section>
 
         <div className={styles.folio}>
           <span>Angel Academy</span>
