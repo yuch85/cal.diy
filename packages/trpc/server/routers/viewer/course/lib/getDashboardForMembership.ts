@@ -249,6 +249,15 @@ export async function getDashboardForMembership(
     cohortId: cohort.id,
     cohortName: cohort.name,
     timezone: cohort.timezone,
+    // This membership's own details, so the portal can show and confirm
+    // the notice-contact email (YC, 29 Nov 2026: participant self-entry
+    // through the personal link).
+    profile: {
+      displayName: membership.displayName,
+      email: membership.email,
+      emailConfirmed: membership.emailConfirmedAt !== null,
+      role: membership.role,
+    },
     marking: { datesByPhase, provisional, myMarks },
     attention,
     scheduled,

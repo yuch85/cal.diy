@@ -1,12 +1,15 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const useQuery = vi.fn();
+const participantsQuery = vi.fn();
 const setOfferedMutate = vi.fn();
 const proposeMutate = vi.fn();
 const confirmMutate = vi.fn();
 const statusMutate = vi.fn();
 const rescheduleMutate = vi.fn();
+const addParticipantsMutate = vi.fn();
+const updateParticipantMutate = vi.fn();
 
 vi.mock("app/_trpc/trpc", () => ({
   trpc: {
@@ -14,6 +17,9 @@ vi.mock("app/_trpc/trpc", () => ({
       course: {
         cohorts: {
           myDashboard: { useQuery: (...args: unknown[]) => useQuery(...args) },
+          listParticipants: { useQuery: (...args: unknown[]) => participantsQuery(...args) },
+          addParticipants: { useMutation: () => ({ mutateAsync: addParticipantsMutate, isPending: false }) },
+          updateParticipant: { useMutation: () => ({ mutateAsync: updateParticipantMutate, isPending: false }) },
           setOfferedDates: { useMutation: () => ({ mutateAsync: setOfferedMutate, isPending: false }) },
         },
         rounds: {
@@ -70,7 +76,40 @@ const dashboardData = {
   proposals: [],
 };
 
+const participantsData = {
+  cohortId: 1,
+  participants: [
+    {
+      membershipId: 1,
+      displayName: "Teo",
+      email: "instructor@example.com",
+      emailConfirmed: false,
+      role: "INSTRUCTOR",
+      accountLinked: true,
+    },
+    {
+      membershipId: 55,
+      displayName: "Alice",
+      email: "alice@example.com",
+      emailConfirmed: true,
+      role: "STUDENT",
+      accountLinked: false,
+    },
+    {
+      membershipId: 56,
+      displayName: "Bob",
+      email: null,
+      emailConfirmed: false,
+      role: "OBSERVER",
+      accountLinked: false,
+    },
+  ],
+};
+
 describe("InstructorCohortView", () => {
+  beforeEach(() => {
+    participantsQuery.mockReturnValue({ isPending: false, data: participantsData, error: null, refetch: vi.fn() });
+  });
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
@@ -113,6 +152,46 @@ describe("InstructorCohortView", () => {
     fireEvent.click(screen.getByRole("button", { name: "Confirm this exact set" }));
     await waitFor(() =>
       expect(confirmMutate).toHaveBeenCalledWith({ cohortId: 1, phase: "BASIC", proposalHash: "abc123" })
+    );
+  });
+
+  it("lists the roster with email states; edit is offered only for account-less participants", async () => {
+    useQuery.mockReturnValue({ isPending: false, data: dashboardData, error: null, refetch: vi.fn() });
+    render(<InstructorCohortView cohortId={1} />);
+    expect(screen.getByText("Confirmed by participant")).toBeTruthy();
+    expect(screen.getByText(/no email/)).toBeTruthy();
+    // Instructor row is account-linked: no edit. Alice and Bob get one each.
+    expect(screen.getAllByRole("button", { name: "Edit" })).toHaveLength(2);
+  });
+
+  it("edits a participant's details through updateParticipant", async () => {
+    useQuery.mockReturnValue({ isPending: false, data: dashboardData, error: null, refetch: vi.fn() });
+    render(<InstructorCohortView cohortId={1} />);
+    fireEvent.click(screen.getAllByRole("button", { name: "Edit" })[0]); // Alice
+    const emailInput = screen.getByDisplayValue("alice@example.com");
+    fireEvent.change(emailInput, { target: { value: "alice-new@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(updateParticipantMutate).toHaveBeenCalledWith({
+        cohortId: 1,
+        membershipId: 55,
+        displayName: "Alice",
+        email: "alice-new@example.com",
+      })
+    );
+  });
+
+  it("adds a participant; a blank email is omitted, not sent empty", async () => {
+    useQuery.mockReturnValue({ isPending: false, data: dashboardData, error: null, refetch: vi.fn() });
+    addParticipantsMutate.mockResolvedValue({ added: [{}], existing: [] });
+    render(<InstructorCohortView cohortId={1} />);
+    fireEvent.change(screen.getByPlaceholderText("Full name"), { target: { value: "  Carol  " } });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    await waitFor(() =>
+      expect(addParticipantsMutate).toHaveBeenCalledWith({
+        cohortId: 1,
+        participants: [{ displayName: "Carol", role: "STUDENT" }],
+      })
     );
   });
 });

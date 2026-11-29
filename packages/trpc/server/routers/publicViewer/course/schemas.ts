@@ -27,3 +27,19 @@ export const ZParticipantRespondToProposalInputSchema = z.object({
   available: z.boolean(),
 });
 export type TParticipantRespondToProposalInputSchema = z.infer<typeof ZParticipantRespondToProposalInputSchema>;
+
+export const ZParticipantSetEmailInputSchema = z.object({
+  token: z.string().min(1),
+  email: z.string().email(),
+});
+export type TParticipantSetEmailInputSchema = z.infer<typeof ZParticipantSetEmailInputSchema>;
+
+// Confirm carries the address the participant saw and clicked on, so
+// the write can compare-and-set: if the saved address changed since
+// the page loaded, the confirmation must not land on an address the
+// participant never saw.
+export const ZParticipantConfirmEmailInputSchema = z.object({
+  token: z.string().min(1),
+  email: z.string().email(),
+});
+export type TParticipantConfirmEmailInputSchema = z.infer<typeof ZParticipantConfirmEmailInputSchema>;
