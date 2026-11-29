@@ -194,7 +194,7 @@ export default function ParticipantJoinView({ token }: { token: string }) {
           {d.scheduled.map((l) => (
             <div className={styles.sessionRow} key={l.lessonId}>
               <span>
-                {PHASE_LABEL[l.phase]} {l.position}. {l.title}
+                {l.kind === "EVENT" ? l.title : `${PHASE_LABEL[l.phase]} ${l.position}. ${l.title}`}
               </span>
               <span>
                 {l.date} {l.startTime}-{l.endTime}{" "}

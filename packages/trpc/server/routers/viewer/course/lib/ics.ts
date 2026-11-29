@@ -16,6 +16,7 @@ export type IcsLesson = {
   lessonId: number;
   phase: "BASIC" | "ADVANCED";
   position: number;
+  kind?: "LESSON" | "EVENT";
   title: string;
   meetingUrl: string | null;
   state: "SCHEDULED" | "HELD" | "CANCELLED" | "UNSCHEDULED";
@@ -143,7 +144,7 @@ export function buildIcs(input: IcsInput): string {
     const url = safeHttpUrl(l.meetingUrl);
     const cancelled = l.state === "CANCELLED";
     const desc = [
-      `${PHASE_LABEL[l.phase]} phase, session ${l.position}.`,
+      l.kind === "EVENT" ? `${PHASE_LABEL[l.phase]} phase.` : `${PHASE_LABEL[l.phase]} phase, session ${l.position}.`,
       url ? `Meeting link: ${url}` : null,
     ]
       .filter(Boolean)

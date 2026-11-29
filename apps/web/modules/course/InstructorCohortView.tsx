@@ -33,6 +33,7 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
   const confirmSchedule = trpc.viewer.course.rounds.confirmSchedule.useMutation();
   const requestReschedule = trpc.viewer.course.rounds.requestReschedule.useMutation();
   const setAssignmentStatus = trpc.viewer.course.lessons.setAssignmentStatus.useMutation();
+  const createLesson = trpc.viewer.course.lessons.create.useMutation();
 
   const [offeredDraft, setOfferedDraft] = useState<Partial<Record<Phase, string>>>({});
   const [proposed, setProposed] = useState<ProposedSet | null>(null);
@@ -42,6 +43,12 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
   const [newRole, setNewRole] = useState<"STUDENT" | "OBSERVER">("STUDENT");
   const [urlSel, setUrlSel] = useState<Set<number>>(new Set());
   const [urlDraft, setUrlDraft] = useState("");
+  const [evPhase, setEvPhase] = useState<Phase>("ADVANCED");
+  const [evTitle, setEvTitle] = useState("");
+  const [evLength, setEvLength] = useState("60");
+  const [evAfter, setEvAfter] = useState("");
+  const [evMode, setEvMode] = useState<"EITHER" | "PHYSICAL_ONLY" | "ONLINE_ONLY">("EITHER");
+  const [evAudience, setEvAudience] = useState(false);
   const [editing, setEditing] = useState<{ id: number; name: string; email: string } | null>(null);
 
   if (dashboard.isPending) {
@@ -162,6 +169,30 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
     }
   };
 
+  const addEvent = async () => {
+    setMessage(null);
+    const length = Number(evLength);
+    if (!evAudience || !evTitle.trim() || !Number.isInteger(length)) return;
+    try {
+      await createLesson.mutateAsync({
+        cohortId,
+        phase: evPhase,
+        kind: "EVENT",
+        title: evTitle.trim(),
+        length,
+        modePolicy: evMode,
+        placeAfterLessonId: evAfter === "" ? null : Number(evAfter),
+        audience: "ALL_STUDENTS_AND_INSTRUCTOR",
+      });
+      setMessage(`Event added to the ${PHASE_LABEL[evPhase]}: ${evTitle.trim()}.`);
+      setEvTitle("");
+      setEvAudience(false);
+      await dashboard.refetch();
+    } catch (e) {
+      fail(e);
+    }
+  };
+
   const reschedule = async (phase: Phase) => {
     setMessage(null);
     try {
@@ -232,7 +263,7 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
                     setUrlSel(next);
                   }}
                 />{" "}
-                {PHASE_LABEL[l.phase]} {l.position}. {l.title}
+                {l.kind === "EVENT" ? l.title : `${PHASE_LABEL[l.phase]} ${l.position}. ${l.title}`}
                 {l.meetingUrl && (
                   <>
                     {" "}
@@ -440,6 +471,50 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
               Add
             </button>
           </div>
+        </section>
+
+        <section className={styles.section}>
+          <h2 className={styles.sectionTitle}>Add an event</h2>
+          <hr className={styles.hairline} />
+          <p className={styles.muted}>
+            A clinic, presentation or any other session, with its own length, placed after the item you pick. A
+            session shorter than 90 minutes starts at the slot start and fits inside the slot students marked. A
+            longer one needs a custom time every attendee agrees to.
+          </p>
+          <div className={styles.actions}>
+            <select className={styles.input} value={evPhase} onChange={(e) => { setEvPhase(e.target.value as Phase); setEvAfter(""); }}>
+              <option value="BASIC">Basic Phase</option>
+              <option value="ADVANCED">Advanced Phase</option>
+            </select>
+            <input className={styles.input} placeholder="Title" value={evTitle} onChange={(e) => setEvTitle(e.target.value)} />
+            <input className={styles.input} inputMode="numeric" aria-label="Length in minutes" placeholder="minutes" value={evLength} onChange={(e) => setEvLength(e.target.value)} />
+            <select className={styles.input} aria-label="Place after" value={evAfter} onChange={(e) => setEvAfter(e.target.value)}>
+              <option value="">First in the phase</option>
+              {[...d.scheduled, ...d.unscheduled]
+                .filter((l) => l.phase === evPhase)
+                .sort((a, b) => a.sequence - b.sequence || a.position - b.position)
+                .map((l) => (
+                  <option key={l.lessonId} value={String(l.lessonId)}>
+                    After: {l.kind === "EVENT" ? l.title : `${l.position}. ${l.title}`}
+                  </option>
+                ))}
+            </select>
+            <select className={styles.input} aria-label="Online or physical" value={evMode} onChange={(e) => setEvMode(e.target.value as typeof evMode)}>
+              <option value="EITHER">Online or physical</option>
+              <option value="PHYSICAL_ONLY">Physical only</option>
+              <option value="ONLINE_ONLY">Online only</option>
+            </select>
+          </div>
+          <label className={styles.muted}>
+            <input type="checkbox" checked={evAudience} onChange={(e) => setEvAudience(e.target.checked)} /> Every
+            student and I must attend (required)
+          </label>{" "}
+          <button
+            className={styles.primary}
+            disabled={createLesson.isPending || !evAudience || evTitle.trim().length === 0 || !Number.isInteger(Number(evLength))}
+            onClick={addEvent}>
+            Add event
+          </button>
         </section>
 
         <div className={styles.folio}>

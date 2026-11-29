@@ -8,9 +8,9 @@
 export type NoticePayload = {
   phase: "BASIC" | "ADVANCED";
   repoll?: boolean;
-  upcoming?: { lessonId: number; position: number; title: string; date: string; startMin: number; endMin: number }[];
+  upcoming?: { lessonId: number; position: number; sequence?: number; kind?: "LESSON" | "EVENT"; title: string; date: string; startMin: number; endMin: number }[];
   heldCount?: number;
-  cancelled?: { position: number; title: string }[];
+  cancelled?: { position: number; sequence?: number; kind?: "LESSON" | "EVENT"; title: string }[];
 };
 
 export type RenderContext = {
@@ -51,18 +51,19 @@ export function renderNoticeEmail(kind: "ROUND_OPEN" | "CONFIRM_SUMMARY", payloa
     `The ${phase} phase dates for ${c.cohortName} are confirmed (all times ${c.timezone}):`,
     "",
   ];
+  const ord = (x: { position: number; sequence?: number }) => x.sequence ?? x.position;
   const upcoming = [...(payload.upcoming ?? [])].sort((a, b) =>
-    a.position !== b.position ? a.position - b.position : a.date < b.date ? -1 : a.date > b.date ? 1 : a.startMin - b.startMin
+    ord(a) !== ord(b) ? ord(a) - ord(b) : a.date < b.date ? -1 : a.date > b.date ? 1 : a.startMin - b.startMin
   );
   for (const u of upcoming) {
-    lines.push(`Day ${u.position}: ${u.title} - ${u.date}, ${fmtMin(u.startMin)}-${fmtMin(u.endMin)}`);
+    lines.push(`${u.kind === "EVENT" ? "" : `Day ${u.position}: `}${u.title} - ${u.date}, ${fmtMin(u.startMin)}-${fmtMin(u.endMin)}`);
   }
   if (payload.heldCount && payload.heldCount > 0) {
     lines.push("", `${payload.heldCount} session(s) already delivered earlier in this phase.`);
   }
-  const cancelled = [...(payload.cancelled ?? [])].sort((a, b) => a.position - b.position);
+  const cancelled = [...(payload.cancelled ?? [])].sort((a, b) => ord(a) - ord(b));
   if (cancelled.length > 0) {
-    lines.push("", `No longer scheduled: ${cancelled.map((x) => `Day ${x.position} (${x.title})`).join(", ")}.`);
+    lines.push("", `No longer scheduled: ${cancelled.map((x) => (x.kind === "EVENT" ? x.title : `Day ${x.position} (${x.title})`)).join(", ")}.`);
   }
   lines.push("", `Your calendar page: ${c.link}`);
   return { subject: `${c.cohortName}: ${phase} phase dates confirmed`, text: lines.join("\n") };
