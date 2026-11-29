@@ -5,11 +5,17 @@ import { ZCreateLessonInputSchema } from "./createLesson.schema";
 import { ZSetAssignmentStatusInputSchema } from "./setAssignmentStatus.schema";
 import { ZSetMeetingUrlsInputSchema } from "./setMeetingUrls.schema";
 import { ZSetRequiredAttendeesInputSchema } from "./setRequiredAttendees.schema";
+import { ZUpdateLessonInputSchema } from "./updateLesson.schema";
 
 export const lessonsRouter = router({
   create: authedProcedure.input(ZCreateLessonInputSchema).mutation(async ({ ctx, input }) => {
     const { createLessonHandler } = await import("./createLesson.handler");
     return createLessonHandler({ ctx, input });
+  }),
+
+  update: authedProcedure.input(ZUpdateLessonInputSchema).mutation(async ({ ctx, input }) => {
+    const { updateLessonHandler } = await import("./updateLesson.handler");
+    return updateLessonHandler({ ctx, input });
   }),
 
   setAssignmentStatus: authedProcedure
