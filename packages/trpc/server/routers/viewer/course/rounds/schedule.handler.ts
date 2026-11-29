@@ -14,6 +14,7 @@ import {
 } from "../lib/assignSlots";
 import { getOrCreateRound, requireInstructor } from "../lib/auth";
 import { instantOrderKey, nowInCohort } from "../lib/cohortTime";
+import { planConfirmSummaryNotices, writeOutbox } from "../lib/outbox";
 import { dateToDbDate } from "../lib/setPhaseAvailabilityForMembership";
 import type { TConfirmScheduleInputSchema, TProposeScheduleInputSchema } from "./rounds.schema";
 
@@ -323,6 +324,30 @@ export const confirmScheduleHandler = async ({ ctx, input }: Ctx & { input: TCon
           message: "The round changed while confirming (a reschedule or another confirmation landed); review and retry",
         });
       }
+      // Outbox (DB rows only, nothing is sent here): one consolidated
+      // summary per cohort member with an email, inside the same
+      // serializable transaction as the confirmation. Deduped per
+      // (round, revision, recipient, kind).
+      const members = await tx.courseMembership.findMany({
+        where: { cohortId: input.cohortId },
+        select: { id: true, email: true },
+      });
+      const lessonById = new Map(remaining.map((l) => [l.id, l]));
+      await writeOutbox(
+        tx,
+        planConfirmSummaryNotices(
+          { cohortId: input.cohortId, roundId: round.id, revision: round.revision, phase: input.phase },
+          members.map((m) => ({ membershipId: m.id, email: m.email })),
+          result.map((a) => ({
+            lessonId: a.lessonId,
+            position: lessonById.get(a.lessonId)?.position ?? 0,
+            title: lessonById.get(a.lessonId)?.title ?? "",
+            date: a.date,
+            startMin: a.startMin,
+            endMin: a.endMin,
+          }))
+        )
+      );
       return result;
     },
     { isolationLevel: "Serializable" }

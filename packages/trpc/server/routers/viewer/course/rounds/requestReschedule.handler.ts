@@ -4,6 +4,7 @@ import { prisma } from "@calcom/prisma";
 import type { TrpcSessionUser } from "@calcom/trpc/server/types";
 
 import { requireMembership } from "../lib/auth";
+import { planRoundOpenNotices, writeOutbox } from "../lib/outbox";
 import type { TRequestRescheduleInputSchema } from "./rounds.schema";
 
 type Options = {
@@ -65,5 +66,19 @@ export const requestRescheduleHandler = async ({ ctx, input }: Options) => {
     }
     throw new TRPCError({ code: "CONFLICT", message: "The round changed while requesting; retry" });
   }
+  // Winner of the CAS only: one everyone-notice for this round revision
+  // (DB row per cohort member with an email; nothing is sent here).
+  // Duplicate requests joined above and write nothing.
+  const members = await prisma.courseMembership.findMany({
+    where: { cohortId: input.cohortId },
+    select: { id: true, email: true },
+  });
+  await writeOutbox(
+    prisma,
+    planRoundOpenNotices(
+      { cohortId: input.cohortId, roundId: round.id, revision: round.revision + 1, phase: input.phase },
+      members.map((m) => ({ membershipId: m.id, email: m.email }))
+    )
+  );
   return { revision: round.revision + 1, state: "COLLECTING" as const, joinedExistingRound: false };
 };

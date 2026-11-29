@@ -2942,6 +2942,7 @@ model CourseCohort {
   availabilities PhaseAvailability[]
   timeProposals PhaseTimeProposal[]
   offeredDates  PhaseOfferedDate[]
+  outboxNotices CourseOutboxNotice[]
 }
 
 // Instructor-defined universe of dates a phase can be scheduled on
@@ -2982,6 +2983,7 @@ model CourseMembership {
   participantLinks  CourseParticipantLink[]
   timeProposals     PhaseTimeProposal[]
   timeProposalResponses PhaseTimeProposalResponse[]
+  outboxNotices CourseOutboxNotice[]
 
   // Account-linked memberships dedupe on (cohortId, userId, role).
   // Account-less memberships dedupe on (cohortId, email, role); emails
@@ -3023,6 +3025,7 @@ model PhaseSchedulingRound {
   revision  Int             @default(1)
   createdAt DateTime        @default(now())
   updatedAt DateTime        @updatedAt
+  outboxNotices CourseOutboxNotice[]
 
   @@unique([cohortId, phase])
 }
@@ -3201,4 +3204,39 @@ model LessonAttendanceChoice {
   mode         LessonAttendanceMode
 
   @@unique([lessonId, membershipId])
+}
+
+enum CourseNoticeKind {
+  ROUND_OPEN
+  CONFIRM_SUMMARY
+}
+
+enum CourseNoticeStatus {
+  PENDING
+  SENT
+  SKIPPED
+  FAILED
+}
+
+// Notification outbox (README "Notifications"). DB rows only: nothing here
+// sends. A sender (wording + channel gated to YC) later drains PENDING rows.
+// payload never holds a raw participant token; links are issued at send time.
+// Dedupe: one row per (round, revision, recipient, kind).
+model CourseOutboxNotice {
+  id           Int                @id @default(autoincrement())
+  cohort       CourseCohort       @relation(fields: [cohortId], references: [id], onDelete: Cascade)
+  cohortId     Int
+  round        PhaseSchedulingRound @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  roundId      Int
+  revision     Int
+  membership   CourseMembership   @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  membershipId Int
+  kind         CourseNoticeKind
+  status       CourseNoticeStatus @default(PENDING)
+  payload      Json
+  createdAt    DateTime           @default(now())
+  sentAt       DateTime?
+
+  @@unique([roundId, revision, membershipId, kind])
+  @@index([status])
 }
