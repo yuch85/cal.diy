@@ -1,6 +1,7 @@
 import { TRPCError } from "@trpc/server";
 
 import { prisma } from "@calcom/prisma";
+import type { CourseRole } from "@calcom/prisma/enums";
 
 import { nowInCohort } from "./cohortTime";
 import { HOLIDAY_COVERAGE_END, isHolidayListCovered, isWorkingDay } from "./sgHolidays";
@@ -96,6 +97,13 @@ export type ParticipantDashboard = {
   cohortId: number;
   cohortName: string;
   timezone: string;
+  // This membership's own details, for the portal's notice-contact email.
+  profile: {
+    displayName: string;
+    email: string | null;
+    emailConfirmed: boolean;
+    role: CourseRole;
+  };
   marking: MarkingBoard;
   // Phase-level attention items for the "needs your attention" section
   // (YC, 29 Nov 2026).

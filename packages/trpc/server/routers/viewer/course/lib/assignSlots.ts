@@ -207,7 +207,7 @@ export async function computeCommonPool(
       byMembership.set(m.membershipId, set);
     }
     const first = byMembership.get(compulsory[0].id) ?? new Set<string>();
-    for (const k of [...first].filter((k) => compulsory.every((c) => byMembership.get(c.id)?.has(k)))) {
+    for (const k of Array.from(first).filter((k) => compulsory.every((c) => byMembership.get(c.id)?.has(k)))) {
       const [date, slot] = k.split("#") as [string, AvailabilitySlot];
       if (offered ? !offered.has(date) : !floorOk(date)) continue;
       entries.push({ date, slot, ...SLOT_MINUTES[slot] });
@@ -254,7 +254,7 @@ export async function computePhaseAssignment(
     orderBy: { position: "asc" },
   });
 
-  const observerIds = [...new Set(lessons.flatMap((l) => l.requiredAttendees.map((r) => r.membershipId)))];
+  const observerIds = Array.from(new Set(lessons.flatMap((l) => l.requiredAttendees.map((r) => r.membershipId))));
   const observerRows = observerIds.length
     ? await db.phaseAvailability.findMany({
         where: { cohortId, phase, revision: round.revision, membershipId: { in: observerIds } },

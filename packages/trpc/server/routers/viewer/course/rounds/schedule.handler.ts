@@ -161,7 +161,7 @@ export const confirmScheduleHandler = async ({ ctx, input }: Ctx & { input: TCon
         }
         const pool = await computeCommonPool(input.cohortId, input.phase, db);
         const poolKeys = new Set(pool.map((e) => `${e.date}#${e.slot ?? "custom"}#${e.proposalId ?? ""}`));
-        const observerIds = [...new Set(remaining.flatMap((l) => l.requiredAttendees.map((r) => r.membershipId)))];
+        const observerIds = Array.from(new Set(remaining.flatMap((l) => l.requiredAttendees.map((r) => r.membershipId))));
         const observerRows = observerIds.length
           ? await db.phaseAvailability.findMany({
               where: {
