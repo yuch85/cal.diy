@@ -34,6 +34,7 @@ cd "$WORKDIR"
 npm i --no-audit --no-fund embedded-postgres tsx @trpc/server@11 zod prisma@6.16.1 >/dev/null 2>&1
 mkdir -p src/stubs gen
 cp "$REPO_ROOT/scripts/course-live-proof/proof.ts" src/
+cp "$REPO_ROOT/scripts/course-live-proof/proof-outbox.ts" src/ 2>/dev/null || true
 cp "$REPO_ROOT/scripts/course-live-proof/stub-prisma.ts" src/stubs/prisma.ts
 cp "$REPO_ROOT/scripts/course-live-proof/stub-enums.ts" src/stubs/enums.ts
 cp "$REPO_ROOT/scripts/course-live-proof/stub-types.ts" src/stubs/types.ts
@@ -68,4 +69,8 @@ cat > tsconfig.run.json <<JS
 JS
 echo "== running handler proofs against the real DB"
 COURSE_SRC="$REPO_ROOT" TSX_TSCONFIG_PATH="$WORKDIR/tsconfig.run.json" npx tsx src/proof.ts
+if [ -f src/proof-outbox.ts ]; then
+  echo "== running outbox proofs"
+  COURSE_SRC="$REPO_ROOT" TSX_TSCONFIG_PATH="$WORKDIR/tsconfig.run.json" npx tsx src/proof-outbox.ts
+fi
 echo "== done"
