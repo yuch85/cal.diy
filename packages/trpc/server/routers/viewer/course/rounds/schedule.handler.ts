@@ -132,7 +132,7 @@ export const confirmScheduleHandler = async ({ ctx, input }: Ctx & { input: TCon
     async (tx) => {
       const db = tx as unknown as CourseDb & Pick<typeof prisma, "courseCohort">;
       const round = await getOrCreateRound(input.cohortId, input.phase, db);
-      const { remaining, minOrder, busy } = await splitHeldLessons(input.cohortId, input.phase, db);
+      const { remaining, history, minOrder, busy } = await splitHeldLessons(input.cohortId, input.phase, db);
       const checkBusy = (a: { date: string; startMin: number; endMin: number }, label: string) => {
         const hit = busy.find((b) => b.date === a.date && intervalsOverlap(a, b));
         if (hit) {
@@ -338,14 +338,20 @@ export const confirmScheduleHandler = async ({ ctx, input }: Ctx & { input: TCon
         planConfirmSummaryNotices(
           { cohortId: input.cohortId, roundId: round.id, revision: round.revision, phase: input.phase },
           members.map((m) => ({ membershipId: m.id, email: m.email })),
-          result.map((a) => ({
-            lessonId: a.lessonId,
-            position: lessonById.get(a.lessonId)?.position ?? 0,
-            title: lessonById.get(a.lessonId)?.title ?? "",
-            date: a.date,
-            startMin: a.startMin,
-            endMin: a.endMin,
-          }))
+          {
+            upcoming: result.map((a) => ({
+              lessonId: a.lessonId,
+              position: lessonById.get(a.lessonId)?.position ?? 0,
+              title: lessonById.get(a.lessonId)?.title ?? "",
+              date: a.date,
+              startMin: a.startMin,
+              endMin: a.endMin,
+            })),
+            heldCount: history.filter((l) => l.assignment.status === "HELD").length,
+            cancelled: history
+              .filter((l) => l.assignment.status === "CANCELLED")
+              .map((l) => ({ position: l.position, title: l.title })),
+          }
         )
       );
       return result;

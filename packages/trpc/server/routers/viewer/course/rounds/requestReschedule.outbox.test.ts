@@ -4,7 +4,9 @@ const prismaMock = {
   courseMembership: { findFirst: vi.fn(), findMany: vi.fn() },
   phaseSchedulingRound: { findUnique: vi.fn(), updateMany: vi.fn() },
   courseOutboxNotice: { createMany: vi.fn() },
+  $transaction: vi.fn(),
 };
+prismaMock.$transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => fn(prismaMock));
 vi.mock("@calcom/prisma", () => ({ prisma: prismaMock, default: prismaMock }));
 
 const ctx = { user: { id: 7 } };
@@ -13,6 +15,7 @@ const input = { cohortId: 1, phase: "BASIC" as const };
 describe("requestReschedule outbox", () => {
   afterEach(() => {
     vi.clearAllMocks();
+    prismaMock.$transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => fn(prismaMock));
     vi.resetModules();
   });
 

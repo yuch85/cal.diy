@@ -15,6 +15,15 @@ export type SessionSummary = {
   endMin: number;
 };
 
+// State of the phase AFTER the confirm (author contract, 29 Nov 2026):
+// upcoming rows in full, delivered (HELD) sessions as a count only, and
+// deliberately dropped (CANCELLED) lessons named in one line.
+export type PhaseSummary = {
+  upcoming: SessionSummary[];
+  heldCount: number;
+  cancelled: { position: number; title: string }[];
+};
+
 export type OutboxRow = {
   cohortId: number;
   roundId: number;
@@ -39,6 +48,8 @@ const reachable = (rs: Recipient[]) => {
 };
 
 // One everyone-notice per change round (revision), one row per recipient.
+// The recipient's own portal link is resolved at distribution time (a
+// separate, user-approved step); the row only marks that one is needed.
 export function planRoundOpenNotices(base: Base, recipients: Recipient[]): OutboxRow[] {
   return reachable(recipients).map((r) => ({
     cohortId: base.cohortId,
@@ -46,26 +57,29 @@ export function planRoundOpenNotices(base: Base, recipients: Recipient[]): Outbo
     revision: base.revision,
     membershipId: r.membershipId,
     kind: "ROUND_OPEN" as const,
-    payload: { phase: base.phase },
+    payload: { phase: base.phase, repoll: true, portalLink: "PLACEHOLDER_RESOLVED_AT_SEND" },
   }));
 }
 
-// One consolidated summary of ALL affected sessions per recipient.
-export function planConfirmSummaryNotices(
-  base: Base,
-  recipients: Recipient[],
-  sessions: SessionSummary[]
-): OutboxRow[] {
-  const ordered = [...sessions].sort((a, b) =>
-    a.date === b.date ? a.startMin - b.startMin : a.date < b.date ? -1 : 1
+// One consolidated summary per recipient.
+export function planConfirmSummaryNotices(base: Base, recipients: Recipient[], summary: PhaseSummary): OutboxRow[] {
+  const upcoming = [...summary.upcoming].sort((a, b) =>
+    a.position !== b.position ? a.position - b.position : a.date < b.date ? -1 : a.date > b.date ? 1 : a.startMin - b.startMin
   );
+  const cancelled = [...summary.cancelled].sort((a, b) => a.position - b.position);
   return reachable(recipients).map((r) => ({
     cohortId: base.cohortId,
     roundId: base.roundId,
     revision: base.revision,
     membershipId: r.membershipId,
     kind: "CONFIRM_SUMMARY" as const,
-    payload: { phase: base.phase, sessions: ordered },
+    payload: {
+      phase: base.phase,
+      upcoming,
+      heldCount: summary.heldCount,
+      cancelled,
+      portalLink: "PLACEHOLDER_RESOLVED_AT_SEND",
+    },
   }));
 }
 
