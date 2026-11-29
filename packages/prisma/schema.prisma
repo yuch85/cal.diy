@@ -509,8 +509,6 @@ model User {
   holidaySettings                UserHolidaySettings?
   courseMemberships              CourseMembership[]
   instructedLessons              CourseLesson[]                @relation("lesson_instructor")
-  lessonAvailabilities           LessonAvailability[]
-  lessonAttendanceChoices        LessonAttendanceChoice[]
   lockedLessonSchedules          LessonSchedule[]              @relation("schedule_locked_by")
 
   autoOptInFeatures Boolean @default(false)
@@ -2869,9 +2867,11 @@ enum CoursePhase {
 enum CourseRole {
   STUDENT
   INSTRUCTOR
-  // OPEN PRODUCT DECISION (unconfirmed): whether OBSERVER availability
-  // blocks locking. The lock lane must not silently include or exclude
-  // observers in the common-date intersection until that is settled.
+  // CONFIRMED (YC, 29 Nov 2026): OBSERVER availability does not affect the
+  // common-date intersection by default; observers join the agreed dates.
+  // The instructor can mark a specific observer as required for a specific
+  // lesson via LessonRequiredAttendee; that observer then blocks that
+  // lesson's intersection like a student.
   OBSERVER
 }
 
@@ -2909,10 +2909,24 @@ model CourseMembership {
   id       Int          @id @default(autoincrement())
   cohort   CourseCohort @relation(fields: [cohortId], references: [id], onDelete: Cascade)
   cohortId Int
-  user     User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  userId   Int
-  role     CourseRole
+  // The durable participant record: identity lives here, independent of any
+  // Cal account or participant link (YC, 29 Nov 2026: "tie links to
+  // individual identity and store that"). A student needs no Cal account.
+  displayName String
+  email       String?
+  // Linked Cal account when the participant has one (the instructor does).
+  user        User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId      Int?
+  role        CourseRole
 
+  availabilities    LessonAvailability[]
+  attendanceChoices LessonAttendanceChoice[]
+  requiredAttendees LessonRequiredAttendee[]
+  participantLinks  CourseParticipantLink[]
+
+  // Account-linked memberships dedupe on (cohortId, userId, role); Postgres
+  // treats NULL userIds as distinct, so account-less participants are
+  // deduped on email in the app layer.
   @@unique([cohortId, userId, role])
   @@index([userId])
 }
@@ -2937,6 +2951,7 @@ model CourseLesson {
   schedule          LessonSchedule?
   availabilities    LessonAvailability[]
   attendanceChoices LessonAttendanceChoice[]
+  requiredAttendees LessonRequiredAttendee[]
   // Created when the schedule locks; carries attendees, location and
   // notifications through the standard booking pipeline.
   // @unique: one Booking backs exactly one locked lesson. Sharing a Booking
@@ -2950,24 +2965,28 @@ model CourseLesson {
 }
 
 model LessonAvailability {
-  id        Int          @id @default(autoincrement())
-  lesson    CourseLesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
-  lessonId  Int
-  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  userId    Int
-  date      DateTime     @db.Date
+  id           Int              @id @default(autoincrement())
+  lesson       CourseLesson     @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  lessonId     Int
+  membership   CourseMembership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  membershipId Int
+  // Scheduling round this mark belongs to (matches LessonSchedule.revision
+  // at submission time). Marks from older revisions are preserved for audit
+  // but never count towards the current common-date intersection.
+  revision     Int              @default(1)
+  date         DateTime         @db.Date
   // Optional time window within the date; null means the whole day.
-  startTime DateTime?    @db.Time
-  endTime   DateTime?    @db.Time
-  createdAt DateTime     @default(now())
-  updatedAt DateTime     @updatedAt
+  startTime    DateTime?        @db.Time
+  endTime      DateTime?        @db.Time
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
 
-  // Multiple rows per (lesson, user, date) are allowed so a participant
-  // can mark e.g. a morning and an evening window on the same date.
-  // Postgres treats NULLs as distinct in unique indexes, so the app layer
-  // keeps at most one whole-day row per (lesson, user, date) and treats it
-  // as exclusive with timed windows.
-  @@unique([lessonId, userId, date, startTime])
+  // Multiple rows per (lesson, membership, revision, date) are allowed so a
+  // participant can mark e.g. a morning and an evening window on the same
+  // date. Postgres treats NULLs as distinct in unique indexes, so the app
+  // layer keeps at most one whole-day row per (lesson, membership, revision,
+  // date) and treats it as exclusive with timed windows.
+  @@unique([lessonId, membershipId, revision, date, startTime])
   @@index([lessonId, date])
 }
 
@@ -2976,6 +2995,18 @@ model LessonSchedule {
   lesson          CourseLesson        @relation(fields: [lessonId], references: [id], onDelete: Cascade)
   lessonId        Int                 @unique
   state           LessonScheduleState @default(COLLECTING)
+  // Scheduling round, starting at 1. A reschedule request (any compulsory
+  // attendee, or the instructor) moves a LOCKED schedule back to COLLECTING
+  // and increments revision; availability rows are keyed by revision so a
+  // fresh re-poll never counts stale marks and old rounds stay auditable.
+  // The locked* fields are NOT cleared on a re-poll: they describe the
+  // most recent confirmed date until a new lock replaces them, so the old
+  // confirmed schedule survives while the re-poll is pending. The full
+  // history of confirmed dates also lives on the Booking rows themselves
+  // (old bookings are cancelled + marked rescheduled through the standard
+  // booking pipeline, keeping iCalUID so calendar clients update the same
+  // event).
+  revision        Int                 @default(1)
   lockedDate      DateTime?           @db.Date
   lockedStartTime DateTime?           @db.Time
   lockedEndTime   DateTime?           @db.Time
@@ -2987,12 +3018,47 @@ model LessonSchedule {
 }
 
 model LessonAttendanceChoice {
-  id       Int                  @id @default(autoincrement())
-  lesson   CourseLesson         @relation(fields: [lessonId], references: [id], onDelete: Cascade)
-  lessonId Int
-  user     User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
-  userId   Int
-  mode     LessonAttendanceMode
+  id           Int                  @id @default(autoincrement())
+  lesson       CourseLesson         @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  lessonId     Int
+  membership   CourseMembership     @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  membershipId Int
+  mode         LessonAttendanceMode
 
-  @@unique([lessonId, userId])
+  @@unique([lessonId, membershipId])
+}
+
+// Unique per-participant private links (YC, 29 Nov 2026): each participant
+// gets their own URL so availability and responses are recorded against
+// their name. Bearer capability: anyone holding the link acts as that
+// participant (YC accepted this). Only the SHA-256 hash of the token is
+// stored - the raw token appears only in the issued URL - a deliberate
+// deviation from HashedLink/VerificationToken/InstantMeetingToken, which
+// store tokens plain.
+model CourseParticipantLink {
+  id           Int              @id @default(autoincrement())
+  membership   CourseMembership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  membershipId Int
+  tokenHash    String           @unique
+  expiresAt    DateTime?
+  revokedAt    DateTime?
+  lastUsedAt   DateTime?
+  createdAt    DateTime         @default(now())
+
+  @@index([membershipId])
+}
+
+// Instructor-controlled per-lesson flag: an OBSERVER listed here is required
+// for that lesson and blocks its common-date intersection like a student.
+// Observers not listed here never block (confirmed policy, YC 29 Nov 2026).
+// Rows for STUDENT/INSTRUCTOR members are meaningless (they always block)
+// and the app layer only offers observer memberships for selection.
+model LessonRequiredAttendee {
+  id           Int              @id @default(autoincrement())
+  lesson       CourseLesson     @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  lessonId     Int
+  membership   CourseMembership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  membershipId Int
+
+  @@unique([lessonId, membershipId])
 }
