@@ -3,6 +3,7 @@ import { TRPCError } from "@trpc/server";
 import { prisma } from "@calcom/prisma";
 
 import { nowInCohort } from "./cohortTime";
+import { isWorkingDay } from "./sgHolidays";
 import type { AvailabilitySlot, CoursePhase } from "@calcom/prisma/enums";
 
 export type AvailabilityMark = {
@@ -52,9 +53,11 @@ export async function setPhaseAvailabilityForMembership({
   // provisional window).
   const now = await nowInCohort(cohortId);
   for (const m of marks) {
-    const dow = new Date(`${m.date}T00:00:00Z`).getUTCDay();
-    if (dow === 0 || dow === 6) {
-      throw new TRPCError({ code: "BAD_REQUEST", message: `${m.date} is not a working day` });
+    if (!isWorkingDay(m.date)) {
+      throw new TRPCError({
+        code: "BAD_REQUEST",
+        message: `${m.date} is not a working day (Mon-Fri except Singapore public holidays)`,
+      });
     }
     if (m.date < now.date) {
       throw new TRPCError({

@@ -204,6 +204,20 @@ describe("proposals", () => {
     expect(prismaMock.phaseTimeProposal.create).not.toHaveBeenCalled();
   });
 
+  it("rejects a custom-time proposal on a Singapore public holiday", async () => {
+    const { proposeTimeHandler } = await import("./proposals.handler");
+    prismaMock.courseMembership.findFirst.mockResolvedValue(student);
+    prismaMock.coursePhaseOpening.findUnique.mockResolvedValue({ id: 1 });
+    prismaMock.courseCohort.findUnique.mockResolvedValue({ id: 1, timezone: "Asia/Singapore" });
+    await expect(
+      proposeTimeHandler({
+        ctx,
+        input: { cohortId: 1, phase: "BASIC", date: "2026-12-25", startTime: "10:00", endTime: "11:30" }, // Christmas, Friday
+      })
+    ).rejects.toMatchObject({ code: "BAD_REQUEST", message: expect.stringContaining("public holidays") });
+    expect(prismaMock.phaseTimeProposal.create).not.toHaveBeenCalled();
+  });
+
   it("rejects a custom-time proposal outside the offered set, accepts one inside it (review BLOCK)", async () => {
     const { proposeTimeHandler } = await import("./proposals.handler");
     prismaMock.courseMembership.findFirst.mockResolvedValue(student);

@@ -196,6 +196,8 @@ describe("getDashboardForMembership", () => {
     for (const d of dash.marking.datesByPhase.BASIC) {
       const dow = new Date(`${d}T00:00:00Z`).getUTCDay();
       expect([1, 2, 3, 4, 5]).toContain(dow); // working days only
+      const { SG_PUBLIC_HOLIDAYS } = await import("./sgHolidays");
+      expect(SG_PUBLIC_HOLIDAYS).not.toContain(d); // no public holidays in the provisional window
     }
     expect(dash.marking.myMarks.BASIC).toEqual([{ date: "2027-01-05", slot: "AM" }]);
   });

@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Repeatable guard: the committed course migrations, concatenated in
 # order, must contain exactly the statements of a fresh `prisma migrate
-# diff` from merged main's schema to the branch schema. Comparison is
+# diff` from the last pre-course main commit's schema to the current
+# schema. Baseline pinned to 4e060600f7 (main after PR #1, before the
+# phase-wide merge train of 29 Nov 2026) now that the course chain is
+# merged - origin/main itself already contains the course schema. Comparison is
 # order-insensitive and SEMANTIC: statements are normalized to facts
 # (enum definitions, table columns, table constraints, indexes, drops)
 # so an additive later migration's ALTER TABLE ... ADD COLUMN matches
@@ -13,7 +16,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 MAIN_SCHEMA="$(mktemp)"; REGEN="$(mktemp)"; CONCAT="$(mktemp)"
 trap 'rm -f "$MAIN_SCHEMA" "$REGEN" "$CONCAT"' EXIT
-git show origin/main:packages/prisma/schema.prisma > "$MAIN_SCHEMA"
+git show 4e060600f747fe0639cfeac2c0f5db15b11312d9:packages/prisma/schema.prisma > "$MAIN_SCHEMA"
 npx prisma@6.16.1 migrate diff \
   --from-schema-datamodel "$MAIN_SCHEMA" \
   --to-schema-datamodel packages/prisma/schema.prisma \
