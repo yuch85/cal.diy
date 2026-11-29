@@ -30,7 +30,7 @@ describe("participant portal client", () => {
       "fetch",
       vi.fn(async () => new Response(JSON.stringify({ error: { json: { message: "x", data: { code: "CONFLICT" } } } }), { status: 409 }))
     );
-    const e = await callParticipant("confirmEmail", TOKEN, {}).catch((x) => x);
+    const e = (await callParticipant("confirmEmail", TOKEN, {}).catch((x) => x)) as ParticipantApiError;
     expect(e).toBeInstanceOf(ParticipantApiError);
     expect(e.data.code).toBe("CONFLICT");
   });
