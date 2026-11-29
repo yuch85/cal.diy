@@ -1,0 +1,90 @@
+# Course scheduling API (`viewer.course` + `publicViewer.course`)
+
+Agent-callable surface for the course-scheduling feature. Written per
+`Alice STYLE.md (Project Development Standards)`, section "API Stability:
+Know Your Callers" (28 Nov 2026 revision).
+
+## The model: a living course calendar
+
+Availability is PHASE-WIDE (YC, 29 Nov 2026). Participants mark every
+(date, slot) they can attend in an open phase - more marks than the
+phase's session count X. The app finds X common slots for the admin to
+confirm; lessons are assigned to slots in chronological teaching order. A
+reschedule changes the date set and the remaining (not yet held) sessions
+re-flow around the revised dates, keeping phase and position.
+
+- Slots: `AM` = 10:00-11:30, `PM` = 15:00-16:30, cohort timezone (YC's
+  fixed working-day session times). Both slots on one date = two marks;
+  two sessions in one day (AM + PM) is allowed.
+- AM/PM are defaults, not hard limits: a participant can propose a custom
+  session time (`PhaseTimeProposal`). A proposal needs an explicit
+  availability response from every compulsory attendee for the exact
+  proposed time and admin confirmation. An AM/PM tick never counts as
+  agreement to a shifted time.
+- Observers never shape the common pool unless the instructor marks them
+  required for a lesson (`LessonRequiredAttendee`); a required observer
+  constrains only that lesson's assigned slot.
+
+## Contract rules for agents
+
+- This document is the current contract. Refresh it before each call; do
+  not reuse a remembered request shape.
+- Agent-only never means weaker authentication, permissions, validation or
+  safety checks. Every procedure enforces the same membership/role gates
+  as the UI.
+
+## Auth model
+
+- **Instructor / account-linked participants:** Cal session auth.
+- **Account-less students:** bearer participant link
+  (`CourseParticipantLink`, SHA-256 hashed at rest, expiring, revocable).
+  The token resolves to the same durable `CourseMembership` and shares
+  the same handlers. Unknown, revoked and expired tokens are rejected
+  indistinguishably; `lastUsedAt` is recorded on each use. A token only
+  ever reaches its own cohort's data.
+
+## Procedures (agent-usable)
+
+Session-authed (`viewer.course`):
+
+| Procedure | Role | Notes |
+| --- | --- | --- |
+| `cohorts.create` | any authed user | creates cohort + instructor membership |
+| `cohorts.listMine` | member | includes `openPhases` |
+| `cohorts.openPhase` | instructor | idempotent batch release of a phase |
+| `cohorts.myDashboard` | member | attention + scheduled sessions |
+| `lessons.create` | instructor | |
+| `lessons.setRequiredAttendees` | instructor | required observers per lesson |
+| `availability.setMine` | member | `{cohortId, phase, marks: [{date, slot}]}`; phase must be open; replace-all at current revision |
+| `availability.listForPhase` | instructor | per-participant marks + responded flags |
+| `links.issue` | instructor | raw token returned once; distribution is a separate, user-approved step |
+| `links.list` / `links.revoke` | instructor | |
+
+Public (bearer token):
+
+| Procedure | Notes |
+| --- | --- |
+| `publicViewer.course.dashboard` | same data as `cohorts.myDashboard` |
+| `publicViewer.course.setAvailability` | `{token, phase, marks}`; same gates |
+
+## Dashboard semantics
+
+Phase-level attention states (explicit state machine):
+
+- `PHASE_NOT_OPEN` - phase not released; no action possible.
+- `NEEDS_AVAILABILITY` - phase open, no marks at the current round
+  revision. Covers never-responded and re-poll after reschedule (a
+  reschedule bumps the revision; old marks are audit-only).
+- `RESPONDED` - marks exist at the current revision.
+
+Lessons are `SCHEDULED` (has a confirmed `LessonAssignment`; only this is
+"confirmed") or `UNSCHEDULED`.
+
+## Notifications (design, sender + wording gated before any send)
+
+One everyone-notice per change round (each recipient gets their own
+portal link; tokens never cross recipients). Proposals and responses stay
+on the dashboard with no per-response email. On admin confirmation, one
+consolidated summary of all affected sessions. Duplicate requests join
+the open round. Outbox rows are deduplicated per (round revision,
+recipient, kind).

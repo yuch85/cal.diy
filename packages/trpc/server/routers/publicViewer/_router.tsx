@@ -2,6 +2,7 @@ import publicProcedure from "../../procedures/publicProcedure";
 import { router } from "../../trpc";
 import { ZUserEmailVerificationRequiredSchema } from "./checkIfUserEmailVerificationRequired.schema";
 import { ZMarkHostAsNoShowInputSchema } from "./markHostAsNoShow.schema";
+import { coursePublicRouter } from "./course/_router";
 import { event } from "./procedures/event";
 import { ZSubmitRatingInputSchema } from "./submitRating.schema";
 
@@ -20,6 +21,8 @@ export const publicViewerRouter = router({
     return handler(opts);
   }),
   event,
+
+  course: coursePublicRouter,
 
   checkIfUserEmailVerificationRequired: publicProcedure
     .input(ZUserEmailVerificationRequiredSchema)

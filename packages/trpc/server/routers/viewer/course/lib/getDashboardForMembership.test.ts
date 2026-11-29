@@ -1,0 +1,94 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const prismaMock = {
+  courseMembership: { findUnique: vi.fn() },
+  courseCohort: { findUnique: vi.fn() },
+  phaseAvailability: { count: vi.fn() },
+};
+
+vi.mock("@calcom/prisma", () => ({
+  prisma: prismaMock,
+  default: prismaMock,
+}));
+
+const day = (s: string) => new Date(`${s}T00:00:00.000Z`);
+const time = (s: string) => new Date(`1970-01-01T${s}:00.000Z`);
+
+function cohortWith(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 1,
+    name: "Angel Academy Jan 2027",
+    timezone: "Asia/Singapore",
+    phaseOpenings: [{ phase: "BASIC" }],
+    rounds: [{ phase: "BASIC", revision: 2, state: "COLLECTING" }],
+    lessons: [],
+    ...overrides,
+  };
+}
+
+describe("getDashboardForMembership", () => {
+  afterEach(() => {
+    vi.clearAllMocks();
+    vi.resetModules();
+  });
+
+  it("rejects a membership from another cohort", async () => {
+    const { getDashboardForMembership } = await import("./getDashboardForMembership");
+    prismaMock.courseMembership.findUnique.mockResolvedValue({ id: 55, cohortId: 2 });
+    await expect(getDashboardForMembership(1, 55)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  it("flags an open phase with no current-revision marks as needing availability", async () => {
+    const { getDashboardForMembership } = await import("./getDashboardForMembership");
+    prismaMock.courseMembership.findUnique.mockResolvedValue({ id: 55, cohortId: 1 });
+    prismaMock.courseCohort.findUnique.mockResolvedValue(cohortWith());
+    prismaMock.phaseAvailability.count.mockResolvedValue(0);
+    const d = await getDashboardForMembership(1, 55);
+    const basic = d.attention.find((a) => a.phase === "BASIC");
+    expect(basic?.state).toBe("NEEDS_AVAILABILITY");
+    expect(basic?.roundRevision).toBe(2);
+    const adv = d.attention.find((a) => a.phase === "ADVANCED");
+    expect(adv?.state).toBe("PHASE_NOT_OPEN");
+  });
+
+  it("treats current-revision marks as responded", async () => {
+    const { getDashboardForMembership } = await import("./getDashboardForMembership");
+    prismaMock.courseMembership.findUnique.mockResolvedValue({ id: 55, cohortId: 1 });
+    prismaMock.courseCohort.findUnique.mockResolvedValue(cohortWith());
+    prismaMock.phaseAvailability.count.mockResolvedValue(4);
+    const d = await getDashboardForMembership(1, 55);
+    expect(d.attention.find((a) => a.phase === "BASIC")?.state).toBe("RESPONDED");
+  });
+
+  it("shows assigned lessons chronologically as scheduled, others unscheduled", async () => {
+    const { getDashboardForMembership } = await import("./getDashboardForMembership");
+    prismaMock.courseMembership.findUnique.mockResolvedValue({ id: 55, cohortId: 1 });
+    prismaMock.courseCohort.findUnique.mockResolvedValue(
+      cohortWith({
+        lessons: [
+          {
+            id: 11,
+            phase: "BASIC",
+            position: 2,
+            title: "Basic Day 2",
+            assignment: { date: day("2027-01-06"), startTime: time("10:00"), endTime: time("11:30") },
+          },
+          {
+            id: 10,
+            phase: "BASIC",
+            position: 1,
+            title: "Basic Day 1",
+            assignment: { date: day("2027-01-05"), startTime: time("10:00"), endTime: time("11:30") },
+          },
+          { id: 12, phase: "BASIC", position: 3, title: "Basic Day 3", assignment: null },
+        ],
+      })
+    );
+    prismaMock.phaseAvailability.count.mockResolvedValue(0);
+    const d = await getDashboardForMembership(1, 55);
+    expect(d.scheduled.map((l) => l.lessonId)).toEqual([10, 11]);
+    expect(d.scheduled[0].date).toBe("2027-01-05");
+    expect(d.scheduled[0].startTime).toBe("10:00");
+    expect(d.unscheduled.map((l) => l.lessonId)).toEqual([12]);
+  });
+});
