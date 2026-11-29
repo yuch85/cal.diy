@@ -1004,6 +1004,14 @@
                           "ADVANCED"
                         ]
                       },
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "LESSON",
+                          "EVENT"
+                        ],
+                        "default": "LESSON"
+                      },
                       "position": {
                         "type": "integer",
                         "minimum": 1,
@@ -1026,12 +1034,21 @@
                           "ONLINE_ONLY",
                           "EITHER"
                         ]
+                      },
+                      "placeAfterLessonId": {
+                        "type": "integer",
+                        "nullable": true
+                      },
+                      "audience": {
+                        "type": "string",
+                        "enum": [
+                          "ALL_STUDENTS_AND_INSTRUCTOR"
+                        ]
                       }
                     },
                     "required": [
                       "cohortId",
                       "phase",
-                      "position",
                       "title",
                       "length"
                     ],
@@ -1283,6 +1300,88 @@
                     "required": [
                       "lessonId",
                       "membershipIds"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/course-agent/lessons.update": {
+      "post": {
+        "operationId": "lessons.update",
+        "security": [
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result envelope; the procedure output is under result.data.json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "json": {},
+                            "meta": {
+                              "type": "object",
+                              "description": "superjson type hints (Dates etc.), optional"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, malformed, unknown, expired or revoked API key"
+          },
+          "403": {
+            "description": "Authenticated, but not an instructor of that cohort"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "json"
+                ],
+                "properties": {
+                  "json": {
+                    "type": "object",
+                    "properties": {
+                      "lessonId": {
+                        "type": "integer"
+                      },
+                      "title": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "length": {
+                        "type": "integer",
+                        "minimum": 5,
+                        "maximum": 1440
+                      }
+                    },
+                    "required": [
+                      "lessonId"
                     ],
                     "additionalProperties": false
                   }
