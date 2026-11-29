@@ -13,6 +13,7 @@ const prismaMock = {
   phaseTimeProposal: { findMany: vi.fn() },
   phaseTimeProposalResponse: { findMany: vi.fn() },
   lessonAssignment: { deleteMany: vi.fn(), create: vi.fn() },
+  phaseOfferedDate: { findMany: vi.fn() },
   courseOutboxNotice: { createMany: vi.fn() },
   $transaction: vi.fn(),
 };
@@ -58,6 +59,7 @@ function fixtures() {
   prismaMock.phaseAvailability.findMany.mockResolvedValue([
     { membershipId: 1, date: new Date("2027-01-05T00:00:00Z"), slot: "AM" },
   ]);
+  prismaMock.phaseOfferedDate.findMany.mockResolvedValue([]);
   prismaMock.phaseTimeProposal.findMany.mockResolvedValue([]);
   prismaMock.phaseTimeProposalResponse.findMany.mockResolvedValue([]);
   prismaMock.lessonAssignment.deleteMany.mockResolvedValue({ count: 0 });
@@ -100,5 +102,35 @@ describe("confirm outbox", () => {
       confirmScheduleHandler({ ctx, input: { cohortId: 1, phase: "BASIC", proposalHash: p.proposalHash } })
     ).rejects.toMatchObject({ code: "CONFLICT" });
     expect(prismaMock.courseOutboxNotice.createMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("confirm concurrency errors", () => {
+  afterEach(() => {
+    vi.clearAllMocks();
+    vi.resetModules();
+  });
+
+  it("maps a Prisma P2034 serialization failure to CONFLICT and writes no outbox rows", async () => {
+    const { proposeScheduleHandler, confirmScheduleHandler } = await import("./schedule.handler");
+    fixtures();
+    prismaMock.phaseSchedulingRound.updateMany.mockResolvedValue({ count: 1 });
+    const p = await proposeScheduleHandler({ ctx, input: { cohortId: 1, phase: "BASIC" } });
+    prismaMock.$transaction.mockRejectedValueOnce(Object.assign(new Error("write conflict"), { code: "P2034" }));
+    await expect(
+      confirmScheduleHandler({ ctx, input: { cohortId: 1, phase: "BASIC", proposalHash: p.proposalHash } })
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(prismaMock.courseOutboxNotice.createMany).not.toHaveBeenCalled();
+  });
+
+  it("does not swallow other database errors", async () => {
+    const { proposeScheduleHandler, confirmScheduleHandler } = await import("./schedule.handler");
+    fixtures();
+    prismaMock.phaseSchedulingRound.updateMany.mockResolvedValue({ count: 1 });
+    const p = await proposeScheduleHandler({ ctx, input: { cohortId: 1, phase: "BASIC" } });
+    prismaMock.$transaction.mockRejectedValueOnce(Object.assign(new Error("boom"), { code: "P2002" }));
+    await expect(
+      confirmScheduleHandler({ ctx, input: { cohortId: 1, phase: "BASIC", proposalHash: p.proposalHash } })
+    ).rejects.toMatchObject({ code: "P2002" });
   });
 });

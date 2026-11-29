@@ -14,6 +14,7 @@ import {
 } from "../lib/assignSlots";
 import { getOrCreateRound, requireInstructor } from "../lib/auth";
 import { instantOrderKey, nowInCohort } from "../lib/cohortTime";
+import { mapSerializationConflict } from "../lib/txErrors";
 import { planConfirmSummaryNotices, writeOutbox } from "../lib/outbox";
 import { dateToDbDate } from "../lib/setPhaseAvailabilityForMembership";
 import type { TConfirmScheduleInputSchema, TProposeScheduleInputSchema } from "./rounds.schema";
@@ -128,7 +129,8 @@ export const confirmScheduleHandler = async ({ ctx, input }: Ctx & { input: TCon
   // snapshot; the CAS on (id, revision, state) aborts if a reschedule or
   // another confirm landed instead of clobbering the newer round state,
   // and a confirm can never follow a confirm (must reschedule first).
-  const assignment = await prisma.$transaction(
+  const assignment = await mapSerializationConflict(() =>
+    prisma.$transaction(
     async (tx) => {
       const db = tx as unknown as CourseDb & Pick<typeof prisma, "courseCohort">;
       const round = await getOrCreateRound(input.cohortId, input.phase, db);
@@ -357,7 +359,7 @@ export const confirmScheduleHandler = async ({ ctx, input }: Ctx & { input: TCon
       return result;
     },
     { isolationLevel: "Serializable" }
-  );
+  ));
 
   const round = await getOrCreateRound(input.cohortId, input.phase);
   return { revision: round.revision, state: "CONFIRMED" as const, assignment };
