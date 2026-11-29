@@ -4,6 +4,7 @@ import { prisma } from "@calcom/prisma";
 import type { TrpcSessionUser } from "@calcom/trpc/server/types";
 
 import { getOrCreateRound, requireInstructor, requireMembership, requirePhaseOpen } from "../lib/auth";
+import { nowInCohort } from "../lib/cohortTime";
 
 // A proposal belongs to the round revision it was made under. A
 // reschedule bumps the revision and opens a fresh re-poll; proposals and
@@ -45,6 +46,17 @@ export const proposeTimeHandler = async ({ ctx, input }: Ctx & { input: TPropose
   await requirePhaseOpen(input.cohortId, input.phase);
   if (input.startTime >= input.endTime) {
     throw new TRPCError({ code: "BAD_REQUEST", message: "startTime must be before endTime" });
+  }
+  // The proposed session must start in the FUTURE, evaluated in the
+  // cohort's timezone (review finding, 29 Nov 2026: past-date
+  // proposals were reachable).
+  const [sh, sm] = input.startTime.split(":").map(Number);
+  const now = await nowInCohort(input.cohortId);
+  if (input.date < now.date || (input.date === now.date && sh * 60 + sm <= now.minutes)) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: `The proposed session must start in the future (cohort timezone ${now.timezone})`,
+    });
   }
   const round = await prisma.phaseSchedulingRound.findUnique({
     where: { cohortId_phase: { cohortId: input.cohortId, phase: input.phase } },

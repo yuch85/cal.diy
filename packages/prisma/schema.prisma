@@ -3112,16 +3112,29 @@ model CourseLesson {
 // remaining (not yet held) lessons are re-assigned chronologically from
 // the new date set; held sessions stay as history. The previous
 // assignment is replaced only when the admin confirms the new set.
+// Lifecycle of one scheduled session, set explicitly by the instructor
+// (lessons.setAssignmentStatus) - never inferred from the calendar:
+// SCHEDULED sessions are re-flowed by a reschedule round; HELD
+// (delivered, including same-day) and CANCELLED sessions are history
+// and survive every re-flow. An elapsed date alone says nothing about
+// whether a session happened (review finding, 29 Nov 2026).
+enum LessonAssignmentStatus {
+  SCHEDULED
+  HELD
+  CANCELLED
+}
+
 model LessonAssignment {
-  id             Int          @id @default(autoincrement())
-  lesson         CourseLesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
-  lessonId       Int          @unique
-  date           DateTime     @db.Date
-  startTime      DateTime     @db.Time
-  endTime        DateTime     @db.Time
-  assignedBy     User         @relation(fields: [assignedById], references: [id])
+  id             Int                    @id @default(autoincrement())
+  lesson         CourseLesson           @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  lessonId       Int                    @unique
+  date           DateTime               @db.Date
+  startTime      DateTime               @db.Time
+  endTime        DateTime               @db.Time
+  status         LessonAssignmentStatus @default(SCHEDULED)
+  assignedBy     User                   @relation(fields: [assignedById], references: [id])
   assignedById   Int
-  assignedAt     DateTime     @default(now())
+  assignedAt     DateTime               @default(now())
 }
 
 // Instructor-controlled per-lesson flag: an OBSERVER listed here is

@@ -3,6 +3,18 @@ import { createHash } from "crypto";
 import { prisma } from "@calcom/prisma";
 import type { AvailabilitySlot, CoursePhase } from "@calcom/prisma/enums";
 
+// Minimal db client shape so handlers can run the solver inside their
+// serializable transaction (validation reads and writes on one snapshot).
+export type CourseDb = Pick<
+  typeof prisma,
+  | "courseMembership"
+  | "courseLesson"
+  | "phaseAvailability"
+  | "phaseSchedulingRound"
+  | "phaseTimeProposal"
+  | "phaseTimeProposalResponse"
+>;
+
 import { getOrCreateRound } from "./auth";
 
 export type PoolEntry = {
@@ -25,6 +37,20 @@ export type LessonSlotAssignment = {
   endMin: number;
   proposalId?: number;
 };
+
+// A real occupied time range (a held/delivered session), wall-clock in
+// the cohort timezone. New assignments must never overlap one on the
+// same date - chronological ordering alone does not guarantee this
+// (a 2-hour held session at 10:00 overlaps an 11:00 candidate).
+export type BusyInterval = {
+  date: string;
+  startMin: number;
+  endMin: number;
+};
+
+export function intervalsOverlap(a: { startMin: number; endMin: number }, b: { startMin: number; endMin: number }): boolean {
+  return a.startMin < b.endMin && b.startMin < a.endMin;
+}
 
 type LessonForSearch = {
   id: number;
@@ -64,10 +90,23 @@ export function searchAssignment(
     observerMarks: Map<number, Set<string>>;
     observerProposalYes: Map<number, Set<number>>;
   },
-  opts: { allowSameDay?: boolean; minOrder?: string } = {}
+  opts: { allowSameDay?: boolean; minOrder?: string; busy?: BusyInterval[] } = {}
 ): LessonSlotAssignment[] | null {
   const result: LessonSlotAssignment[] = [];
   const usedDates = new Set<string>();
+  const busyByDate = new Map<string, BusyInterval[]>();
+  for (const b of opts.busy ?? []) {
+    const list = busyByDate.get(b.date) ?? [];
+    list.push(b);
+    busyByDate.set(b.date, list);
+  }
+  const chosenByDate = new Map<string, { startMin: number; endMin: number }[]>();
+
+  function overlapsExisting(e: PoolEntry): boolean {
+    const hit = (list: { startMin: number; endMin: number }[] | undefined) =>
+      (list ?? []).some((o) => intervalsOverlap(e, o));
+    return hit(busyByDate.get(e.date)) || hit(chosenByDate.get(e.date));
+  }
 
   function feasible(lesson: LessonForSearch, e: PoolEntry): boolean {
     if (e.proposalId != null) {
@@ -83,8 +122,15 @@ export function searchAssignment(
     for (const e of pool) {
       if (!opts.allowSameDay && usedDates.has(e.date)) continue;
       if (orderKey(e) <= minOrder) continue;
+      // Real interval overlap: never collide with a held session or with
+      // another chosen session on the same date (possible under the
+      // explicit same-day override).
+      if (overlapsExisting(e)) continue;
       if (!feasible(lesson, e)) continue;
       usedDates.add(e.date);
+      const chosen = chosenByDate.get(e.date) ?? [];
+      chosen.push({ startMin: e.startMin, endMin: e.endMin });
+      chosenByDate.set(e.date, chosen);
       result.push({
         lessonId: lesson.id,
         date: e.date,
@@ -96,6 +142,7 @@ export function searchAssignment(
       if (dfs(lessonIdx + 1, orderKey(e))) return true;
       result.pop();
       usedDates.delete(e.date);
+      chosen.pop();
     }
     return false;
   }
@@ -108,16 +155,20 @@ export function searchAssignment(
 // plus every ACCEPTED custom-time proposal at the current revision
 // (common by construction: acceptance required all compulsory attendees
 // to confirm the exact time).
-export async function computeCommonPool(cohortId: number, phase: CoursePhase): Promise<PoolEntry[]> {
-  const round = await getOrCreateRound(cohortId, phase);
-  const compulsory = await prisma.courseMembership.findMany({
+export async function computeCommonPool(
+  cohortId: number,
+  phase: CoursePhase,
+  db: CourseDb = prisma
+): Promise<PoolEntry[]> {
+  const round = await getOrCreateRound(cohortId, phase, db);
+  const compulsory = await db.courseMembership.findMany({
     where: { cohortId, role: { in: ["STUDENT", "INSTRUCTOR"] } },
     select: { id: true },
   });
   const entries: PoolEntry[] = [];
 
   if (compulsory.length > 0) {
-    const marks = await prisma.phaseAvailability.findMany({
+    const marks = await db.phaseAvailability.findMany({
       where: { cohortId, phase, revision: round.revision, membershipId: { in: compulsory.map((c) => c.id) } },
       select: { membershipId: true, date: true, slot: true },
     });
@@ -135,7 +186,7 @@ export async function computeCommonPool(cohortId: number, phase: CoursePhase): P
     }
   }
 
-  const proposals = await prisma.phaseTimeProposal.findMany({
+  const proposals = await db.phaseTimeProposal.findMany({
     where: { cohortId, phase, revision: round.revision, state: "ACCEPTED" },
     select: { id: true, date: true, startTime: true, endTime: true },
   });
@@ -161,12 +212,13 @@ export async function computeCommonPool(cohortId: number, phase: CoursePhase): P
 export async function computePhaseAssignment(
   cohortId: number,
   phase: CoursePhase,
-  opts: { allowSameDay?: boolean; minOrder?: string; lessonsToAssign?: number[] } = {}
+  opts: { allowSameDay?: boolean; minOrder?: string; lessonsToAssign?: number[]; busy?: BusyInterval[] } = {},
+  db: CourseDb = prisma
 ): Promise<LessonSlotAssignment[] | null> {
-  const round = await getOrCreateRound(cohortId, phase);
-  const pool = await computeCommonPool(cohortId, phase);
+  const round = await getOrCreateRound(cohortId, phase, db);
+  const pool = await computeCommonPool(cohortId, phase, db);
 
-  const lessons = await prisma.courseLesson.findMany({
+  const lessons = await db.courseLesson.findMany({
     where: { cohortId, phase, ...(opts.lessonsToAssign ? { id: { in: opts.lessonsToAssign } } : {}) },
     include: { requiredAttendees: { select: { membershipId: true } } },
     orderBy: { position: "asc" },
@@ -174,7 +226,7 @@ export async function computePhaseAssignment(
 
   const observerIds = [...new Set(lessons.flatMap((l) => l.requiredAttendees.map((r) => r.membershipId)))];
   const observerRows = observerIds.length
-    ? await prisma.phaseAvailability.findMany({
+    ? await db.phaseAvailability.findMany({
         where: { cohortId, phase, revision: round.revision, membershipId: { in: observerIds } },
         select: { membershipId: true, date: true, slot: true },
       })
@@ -188,7 +240,7 @@ export async function computePhaseAssignment(
   }
 
   const proposalYesRows = observerIds.length
-    ? await prisma.phaseTimeProposalResponse.findMany({
+    ? await db.phaseTimeProposalResponse.findMany({
         where: { membershipId: { in: observerIds }, available: true, proposal: { cohortId, phase, state: "ACCEPTED" } },
         select: { membershipId: true, proposalId: true },
       })

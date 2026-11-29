@@ -101,4 +101,60 @@ describe("searchAssignment", () => {
     );
     expect(r?.map((a) => a.date)).toEqual(["2027-01-06"]);
   });
+
+  it("never overlaps a held session's real interval (busy)", () => {
+    const r = searchAssignment(
+      lessons([1]),
+      [std("2027-01-05", "AM"), std("2027-01-06", "AM")],
+      feas(),
+      { busy: [{ date: "2027-01-05", startMin: 10 * 60 + 30, endMin: 12 * 60 }] }
+    );
+    expect(r?.map((a) => a.date)).toEqual(["2027-01-06"]);
+  });
+
+  it("reports a real conflict when every candidate overlaps held sessions", () => {
+    const r = searchAssignment(lessons([1]), [std("2027-01-05", "AM")], feas(), {
+      busy: [{ date: "2027-01-05", startMin: 10 * 60 + 30, endMin: 12 * 60 }],
+    });
+    expect(r).toBeNull();
+  });
+
+  it("rejects same-day choices whose real intervals overlap, even in chronological start order", () => {
+    const custom = (date: string, startMin: number, endMin: number) => ({
+      date,
+      slot: null,
+      startMin,
+      endMin,
+      proposalId: 42,
+    });
+    const r = searchAssignment(
+      lessons([1, 2]),
+      [std("2027-01-05", "AM"), custom("2027-01-05", 11 * 60, 12 * 60)],
+      feas(),
+      { allowSameDay: true }
+    );
+    // AM is 10:00-11:30; the 11:00-12:00 custom proposal starts later
+    // but overlaps it - no valid assignment exists.
+    expect(r).toBeNull();
+  });
+
+  it("accepts same-day choices whose real intervals merely touch", () => {
+    const custom = (date: string, startMin: number, endMin: number) => ({
+      date,
+      slot: null,
+      startMin,
+      endMin,
+      proposalId: 42,
+    });
+    const r = searchAssignment(
+      lessons([1, 2]),
+      [std("2027-01-05", "AM"), custom("2027-01-05", 11 * 60 + 30, 12 * 60 + 30)],
+      feas(),
+      { allowSameDay: true }
+    );
+    expect(r?.map((a) => [a.startMin, a.endMin])).toEqual([
+      [600, 690],
+      [690, 750],
+    ]);
+  });
 });

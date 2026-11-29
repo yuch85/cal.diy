@@ -29,9 +29,20 @@ re-flow around the revised dates, keeping phase and position.
   observers must have confirmed the proposal itself. Proposals belong to
   the round revision they were made under; a reschedule makes them
   stale.
-- Held sessions (assignment date in the past, cohort timezone) are
-  history: a re-flow never touches them, and remaining sessions are
-  scheduled after the last held slot.
+- Session history is EXPLICIT, never inferred from the calendar
+  (review finding, 29 Nov 2026): the instructor marks a delivered
+  session HELD or a cancelled one CANCELLED
+  (`lessons.setAssignmentStatus`); both survive every re-flow and
+  remaining sessions are scheduled after the last history entry. An
+  elapsed date alone marks nothing - a session earlier today is not
+  proven delivered, and a past postponed session stays SCHEDULED and
+  is re-flowed. A mis-marked lesson is corrected by setting the status
+  again. UI may SUGGEST marking elapsed sessions; it never freezes
+  them silently. Only HELD sessions occupy real time: a cancelled
+  session's slot is free to reuse.
+- No two sessions overlap in real time: assignments (default or
+  override) are checked by actual start/end against held sessions and
+  against each other, not just by chronological ordering.
 - Observers never shape the common pool unless the instructor marks them
   required for a lesson (`LessonRequiredAttendee`); a required observer
   constrains only that lesson's assigned slot.
@@ -73,8 +84,8 @@ Session-authed (`viewer.course`):
 | `cohorts.addParticipants` | instructor | account-less memberships; email-dedupe (unique + P2002 race-safe) |
 | `rounds.requestReschedule` | compulsory attendee | revision bump + re-poll; duplicate requests join the open round (CAS) |
 | `rounds.proposeSchedule` | instructor | default separate-days proposal; returns `proposalHash`; COLLECTING only |
-| `rounds.confirmSchedule` | instructor | writes assignments. Computed set requires its `proposalHash` - confirms the exact set reviewed, CONFLICT if responses changed. Explicit `slots` override validated against pool/observers/order; same-day needs `allowSameDay: true`. Held (past) sessions are never re-flowed. Serializable tx + revision CAS |
-| `rounds.proposeTime` | member | custom earlier/later time; never auto-agreed |
+| `rounds.confirmSchedule` | instructor | writes assignments. Computed set requires its `proposalHash` - confirms the exact set reviewed, CONFLICT if responses changed. Explicit `slots` override validated against pool/observers/order/real-interval overlap; same-day needs `allowSameDay: true`. Held/cancelled sessions are never re-flowed. All validation reads inside a serializable tx + CAS on (id, revision, state in COLLECTING/COMMON_FOUND): a confirm can never follow a confirm or clobber a reschedule |
+| `lessons.setAssignmentStatus` | instructor | the ONLY way a session becomes history: explicit HELD (delivered) / CANCELLED; reversible (SCHEDULED re-includes in re-flow) |
 | `rounds.respondToProposal` | member | per-person yes/no on the exact proposed time; stale-revision proposals rejected |
 | `rounds.decideProposal` | instructor (accept/decline), proposer (withdraw) | accept blocked until every compulsory attendee confirmed the exact time |
 
