@@ -24,14 +24,22 @@ vi.mock("@calcom/prisma", () => ({
 const ctx = { user: { id: 7 } };
 const instructorMembership = { id: 1, cohortId: 1, userId: 7, role: "INSTRUCTOR" };
 
+// Fixture lessons; the findMany mock honors the where.id.in filter so
+// computePhaseAssignment sees only the lessons it asked for.
+let lessonsFixture: unknown[] = [];
+
 // Two lessons, all marks shared on Jan 5 AM + Jan 6 AM.
 function baseFixtures() {
   prismaMock.courseMembership.findFirst.mockResolvedValue(instructorMembership);
   prismaMock.courseCohort.findUnique.mockResolvedValue({ id: 1, timezone: "Asia/Singapore" });
-  prismaMock.courseLesson.findMany.mockResolvedValue([
+  lessonsFixture = [
     { id: 10, position: 1, title: "Day 1", assignment: null, requiredAttendees: [] },
     { id: 11, position: 2, title: "Day 2", assignment: null, requiredAttendees: [] },
-  ]);
+  ];
+  prismaMock.courseLesson.findMany.mockImplementation((args?: { where?: { id?: { in?: number[] } } }) => {
+    const ids = args?.where?.id?.in;
+    return Promise.resolve(ids ? lessonsFixture.filter((l) => ids.includes((l as { id: number }).id)) : lessonsFixture);
+  });
   prismaMock.courseMembership.findMany.mockResolvedValue([{ id: 1 }]);
   prismaMock.phaseSchedulingRound.upsert.mockResolvedValue({ id: 3, revision: 1 });
   prismaMock.phaseSchedulingRound.findUnique.mockResolvedValue({ id: 3, revision: 1, state: "COMMON_FOUND" });
@@ -119,5 +127,181 @@ describe("schedule handlers", () => {
     await expect(
       confirmScheduleHandler({ ctx, input: { cohortId: 1, phase: "BASIC", proposalHash: p.proposalHash } })
     ).rejects.toMatchObject({ code: "CONFLICT" });
+  });
+
+  function dbTime(min: number) {
+    return new Date(Date.UTC(1970, 0, 1, Math.floor(min / 60), min % 60));
+  }
+
+  it("a session marked HELD earlier today survives the re-flow; only remaining lessons are re-assigned", async () => {
+    const { proposeScheduleHandler } = await import("./schedule.handler");
+    baseFixtures();
+    const todayStr = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Singapore" }).format(new Date());
+    lessonsFixture = [
+      {
+        id: 10,
+        position: 1,
+        title: "Day 1",
+        assignment: { id: 100, date: new Date(`${todayStr}T00:00:00Z`), startTime: dbTime(600), endTime: dbTime(690), status: "HELD" },
+        requiredAttendees: [],
+      },
+      { id: 11, position: 2, title: "Day 2", assignment: null, requiredAttendees: [] },
+    ];
+    prismaMock.phaseSchedulingRound.updateMany.mockResolvedValue({ count: 1 });
+    const r = await proposeScheduleHandler({ ctx, input: { cohortId: 1, phase: "BASIC" } });
+    expect(r.proposal).toHaveLength(1);
+    expect(r.proposal[0].lessonId).toBe(11);
+  });
+
+  it("a past SCHEDULED session is NOT held - elapsed date is not delivery; it is re-flowed", async () => {
+    const { proposeScheduleHandler } = await import("./schedule.handler");
+    baseFixtures();
+    lessonsFixture = [
+      {
+        id: 10,
+        position: 1,
+        title: "Day 1",
+        assignment: { id: 100, date: new Date("2026-11-20T00:00:00Z"), startTime: dbTime(600), endTime: dbTime(690), status: "SCHEDULED" },
+        requiredAttendees: [],
+      },
+      { id: 11, position: 2, title: "Day 2", assignment: null, requiredAttendees: [] },
+    ];
+    prismaMock.phaseSchedulingRound.updateMany.mockResolvedValue({ count: 1 });
+    const r = await proposeScheduleHandler({ ctx, input: { cohortId: 1, phase: "BASIC" } });
+    expect(r.proposal).toHaveLength(2);
+  });
+
+  it("a past CANCELLED session is history and is not re-flowed", async () => {
+    const { proposeScheduleHandler } = await import("./schedule.handler");
+    baseFixtures();
+    lessonsFixture = [
+      {
+        id: 10,
+        position: 1,
+        title: "Day 1",
+        assignment: { id: 100, date: new Date("2026-11-20T00:00:00Z"), startTime: dbTime(600), endTime: dbTime(690), status: "CANCELLED" },
+        requiredAttendees: [],
+      },
+      { id: 11, position: 2, title: "Day 2", assignment: null, requiredAttendees: [] },
+    ];
+    prismaMock.phaseSchedulingRound.updateMany.mockResolvedValue({ count: 1 });
+    const r = await proposeScheduleHandler({ ctx, input: { cohortId: 1, phase: "BASIC" } });
+    expect(r.proposal).toHaveLength(1);
+    expect(r.proposal[0].lessonId).toBe(11);
+  });
+
+  it("override path: explicit slots for remaining lessons confirm successfully", async () => {
+    const { confirmScheduleHandler } = await import("./schedule.handler");
+    baseFixtures();
+    prismaMock.phaseSchedulingRound.updateMany.mockResolvedValue({ count: 1 });
+    prismaMock.lessonAssignment.deleteMany.mockResolvedValue({ count: 2 });
+    prismaMock.lessonAssignment.create.mockResolvedValue({});
+    const r = await confirmScheduleHandler({
+      ctx,
+      input: {
+        cohortId: 1,
+        phase: "BASIC",
+        slots: [
+          { lessonId: 10, date: "2027-01-05", slot: "AM" },
+          { lessonId: 11, date: "2027-01-06", slot: "AM" },
+        ],
+      },
+    });
+    expect(r.state).toBe("CONFIRMED");
+    expect(r.assignment).toHaveLength(2);
+    expect(prismaMock.lessonAssignment.deleteMany).toHaveBeenCalledWith({ where: { lessonId: { in: [10, 11] } } });
+  });
+
+  it("override path: two sessions on one date need allowSameDay, then pass", async () => {
+    const { confirmScheduleHandler } = await import("./schedule.handler");
+    baseFixtures();
+    prismaMock.phaseAvailability.findMany.mockResolvedValue([
+      { membershipId: 1, date: new Date("2027-01-05T00:00:00Z"), slot: "AM" },
+      { membershipId: 1, date: new Date("2027-01-05T00:00:00Z"), slot: "PM" },
+    ]);
+    prismaMock.phaseSchedulingRound.updateMany.mockResolvedValue({ count: 1 });
+    prismaMock.lessonAssignment.deleteMany.mockResolvedValue({ count: 2 });
+    prismaMock.lessonAssignment.create.mockResolvedValue({});
+    await expect(
+      confirmScheduleHandler({
+        ctx,
+        input: {
+          cohortId: 1,
+          phase: "BASIC",
+          slots: [
+            { lessonId: 10, date: "2027-01-05", slot: "AM" },
+            { lessonId: 11, date: "2027-01-05", slot: "PM" },
+          ],
+        },
+      })
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    const ok = await confirmScheduleHandler({
+      ctx,
+      input: {
+        cohortId: 1,
+        phase: "BASIC",
+        allowSameDay: true,
+        slots: [
+          { lessonId: 10, date: "2027-01-05", slot: "AM" },
+          { lessonId: 11, date: "2027-01-05", slot: "PM" },
+        ],
+      },
+    });
+    expect(ok.state).toBe("CONFIRMED");
+  });
+
+  it("override path: a slot outside the common pool is rejected", async () => {
+    const { confirmScheduleHandler } = await import("./schedule.handler");
+    baseFixtures();
+    await expect(
+      confirmScheduleHandler({
+        ctx,
+        input: {
+          cohortId: 1,
+          phase: "BASIC",
+          slots: [
+            { lessonId: 10, date: "2027-01-05", slot: "AM" },
+            { lessonId: 11, date: "2027-01-09", slot: "AM" },
+          ],
+        },
+      })
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(prismaMock.lessonAssignment.create).not.toHaveBeenCalled();
+  });
+
+  it("a confirm can never follow a confirm (CAS requires COLLECTING/COMMON_FOUND)", async () => {
+    const { proposeScheduleHandler, confirmScheduleHandler } = await import("./schedule.handler");
+    baseFixtures();
+    prismaMock.phaseSchedulingRound.updateMany
+      .mockResolvedValueOnce({ count: 1 }) // propose CAS
+      .mockResolvedValueOnce({ count: 0 }); // confirm CAS loses: round already CONFIRMED
+    prismaMock.lessonAssignment.deleteMany.mockResolvedValue({ count: 0 });
+    const p = await proposeScheduleHandler({ ctx, input: { cohortId: 1, phase: "BASIC" } });
+    await expect(
+      confirmScheduleHandler({ ctx, input: { cohortId: 1, phase: "BASIC", proposalHash: p.proposalHash } })
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+  });
+
+  it("confirm refuses to schedule at a past start instant", async () => {
+    const { confirmScheduleHandler } = await import("./schedule.handler");
+    baseFixtures();
+    prismaMock.phaseAvailability.findMany.mockResolvedValue([
+      { membershipId: 1, date: new Date("2020-01-05T00:00:00Z"), slot: "AM" },
+      { membershipId: 1, date: new Date("2020-01-06T00:00:00Z"), slot: "AM" },
+    ]);
+    await expect(
+      confirmScheduleHandler({
+        ctx,
+        input: {
+          cohortId: 1,
+          phase: "BASIC",
+          slots: [
+            { lessonId: 10, date: "2020-01-05", slot: "AM" },
+            { lessonId: 11, date: "2020-01-06", slot: "AM" },
+          ],
+        },
+      })
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(prismaMock.lessonAssignment.create).not.toHaveBeenCalled();
   });
 });

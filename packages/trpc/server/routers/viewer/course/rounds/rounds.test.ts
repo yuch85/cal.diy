@@ -4,6 +4,7 @@ const prismaMock = {
   courseMembership: { findFirst: vi.fn() },
   lessonRequiredAttendee: { findFirst: vi.fn() },
   phaseSchedulingRound: { findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn(), upsert: vi.fn() },
+  courseCohort: { findUnique: vi.fn() },
   coursePhaseOpening: { findUnique: vi.fn() },
   phaseTimeProposal: { create: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
   phaseTimeProposalResponse: { upsert: vi.fn(), findMany: vi.fn() },
@@ -184,5 +185,19 @@ describe("proposals", () => {
       { code: "BAD_REQUEST" }
     );
     expect(prismaMock.phaseTimeProposal.update).not.toHaveBeenCalled();
+  });
+
+  it("rejects a custom-time proposal whose start instant is already past (cohort timezone)", async () => {
+    const { proposeTimeHandler } = await import("./proposals.handler");
+    prismaMock.courseMembership.findFirst.mockResolvedValue(student);
+    prismaMock.coursePhaseOpening.findUnique.mockResolvedValue({ id: 9 });
+    prismaMock.courseCohort.findUnique.mockResolvedValue({ id: 1, timezone: "Asia/Singapore" });
+    await expect(
+      proposeTimeHandler({
+        ctx,
+        input: { cohortId: 1, phase: "BASIC", date: "2020-01-06", startTime: "10:00", endTime: "11:30" },
+      })
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(prismaMock.phaseTimeProposal.create).not.toHaveBeenCalled();
   });
 });

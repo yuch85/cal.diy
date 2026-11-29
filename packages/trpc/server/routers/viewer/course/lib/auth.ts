@@ -45,8 +45,12 @@ export async function requirePhaseOpen(cohortId: number, phase: CoursePhase) {
 // lazily on first use. upsert, not find-then-create, so concurrent first
 // submissions cannot race (Prisma P2002 on the unique pair resolves to the
 // existing row).
-export async function getOrCreateRound(cohortId: number, phase: CoursePhase) {
-  return prisma.phaseSchedulingRound.upsert({
+export async function getOrCreateRound(
+  cohortId: number,
+  phase: CoursePhase,
+  db: Pick<typeof prisma, "phaseSchedulingRound"> = prisma
+) {
+  return db.phaseSchedulingRound.upsert({
     where: { cohortId_phase: { cohortId, phase } },
     create: { cohortId, phase },
     update: {},

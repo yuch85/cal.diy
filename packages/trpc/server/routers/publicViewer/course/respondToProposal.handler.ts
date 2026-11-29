@@ -21,6 +21,19 @@ export const participantRespondToProposalHandler = async ({
   if (proposal.state !== "PROPOSED") {
     throw new TRPCError({ code: "BAD_REQUEST", message: "This proposal is no longer open" });
   }
+  // Stale-revision guard, same rule as the signed-in procedure: a
+  // proposal belongs to the round revision it was made under; after a
+  // reschedule (revision bump) it must be re-made, not answered.
+  const round = await prisma.phaseSchedulingRound.findUnique({
+    where: { cohortId_phase: { cohortId: proposal.cohortId, phase: proposal.phase } },
+    select: { revision: true },
+  });
+  if ((round?.revision ?? 1) !== proposal.revision) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "This proposal belongs to an earlier scheduling round; wait for a new proposal",
+    });
+  }
   return prisma.phaseTimeProposalResponse.upsert({
     where: { proposalId_membershipId: { proposalId: input.proposalId, membershipId: link.membershipId } },
     create: { proposalId: input.proposalId, membershipId: link.membershipId, available: input.available },
