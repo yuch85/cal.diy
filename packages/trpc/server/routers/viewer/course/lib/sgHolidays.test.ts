@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isSingaporePublicHoliday, isWorkingDay, SG_PUBLIC_HOLIDAYS } from "./sgHolidays";
+import { isSingaporePublicHoliday, isWorkingDay, SG_PUBLIC_HOLIDAYS, isHolidayListCovered, workingDayProblem } from "./sgHolidays";
 
 describe("sgHolidays", () => {
   it("weekdays are working days", () => {
@@ -43,5 +43,16 @@ describe("sgHolidays", () => {
 
   it("list is well-formed", () => {
     for (const d of SG_PUBLIC_HOLIDAYS) expect(d).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it("fails closed outside the covered years (ADR-12)", () => {
+    expect(isHolidayListCovered("2027-12-31")).toBe(true);
+    expect(isHolidayListCovered("2028-01-03")).toBe(false);
+    expect(isHolidayListCovered("2025-12-31")).toBe(false);
+    // 3 Jan 2028 is a Monday: would pass as a working day if unguarded.
+    expect(isWorkingDay("2028-01-03")).toBe(false);
+    expect(workingDayProblem("2028-01-03")).toMatch(/has not been updated past 2027/);
+    expect(workingDayProblem("2027-12-31")).toBeNull(); // Friday, covered, not a holiday
+    expect(workingDayProblem("2027-12-25")).toMatch(/not a working day/);
   });
 });

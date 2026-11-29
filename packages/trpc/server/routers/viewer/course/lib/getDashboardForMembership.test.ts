@@ -227,4 +227,23 @@ describe("getDashboardForMembership", () => {
       expect([1, 2, 3, 4, 5]).toContain(dow);
     }
   });
+
+  it("cuts the provisional window at the end of the holiday list instead of guessing 2028", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2027-12-26T02:00:00Z")); // Sunday, Singapore
+    try {
+      const { getDashboardForMembership } = await import("./getDashboardForMembership");
+      prismaMock.courseMembership.findUnique.mockResolvedValue({ id: 55, cohortId: 1 });
+      prismaMock.courseCohort.findUnique.mockResolvedValue(cohortWith());
+      mockNoProposals();
+      prismaMock.phaseAvailability.count.mockResolvedValue(0);
+      const d = await getDashboardForMembership(1, 55);
+      const dates = d.marking.datesByPhase.BASIC;
+      expect(dates).toEqual(["2027-12-27", "2027-12-28", "2027-12-29", "2027-12-30", "2027-12-31"]);
+      expect(dates.some((x) => x >= "2028-01-01")).toBe(false);
+      expect(d.marking.holidayListEndsAt).toBe("2027-12-31");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

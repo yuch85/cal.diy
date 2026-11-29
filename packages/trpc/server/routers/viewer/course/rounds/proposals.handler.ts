@@ -5,7 +5,7 @@ import type { TrpcSessionUser } from "@calcom/trpc/server/types";
 
 import { getOrCreateRound, requireInstructor, requireMembership, requirePhaseOpen } from "../lib/auth";
 import { nowInCohort } from "../lib/cohortTime";
-import { isWorkingDay } from "../lib/sgHolidays";
+import { workingDayProblem } from "../lib/sgHolidays";
 
 // A proposal belongs to the round revision it was made under. A
 // reschedule bumps the revision and opens a fresh re-poll; proposals and
@@ -63,12 +63,8 @@ export const proposeTimeHandler = async ({ ctx, input }: Ctx & { input: TPropose
   // when one exists (review findings, 29 Nov 2026: weekend and
   // never-offered dates were proposable; once accepted they joined the
   // common pool regardless of the set).
-  if (!isWorkingDay(input.date)) {
-    throw new TRPCError({
-      code: "BAD_REQUEST",
-      message: `${input.date} is not a working day (Mon-Fri except Singapore public holidays)`,
-    });
-  }
+  const dayProblem = workingDayProblem(input.date);
+  if (dayProblem) throw new TRPCError({ code: "BAD_REQUEST", message: dayProblem });
   const offeredRows = await prisma.phaseOfferedDate.findMany({
     where: { cohortId: input.cohortId, phase: input.phase },
     select: { date: true },
