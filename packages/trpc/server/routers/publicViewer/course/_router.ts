@@ -11,7 +11,11 @@ import {
 // participant-link bearer token; every procedure resolves it to the
 // durable CourseMembership and shares the viewer router's handlers, so
 // permission and isolation rules are identical on both entries.
-export const coursePublicRouter = router({
+//
+// Exported as a bare procedure record as well as a router: the course
+// endpoint router (courseEndpoint) merges these same procedures with the
+// authed viewer course router, so both surfaces share one definition.
+export const coursePublicProcedures = {
   dashboard: publicProcedure.input(ZParticipantTokenInputSchema).query(async ({ input }) => {
     const { participantDashboardHandler } = await import("./dashboard.handler");
     return participantDashboardHandler({ input });
@@ -30,4 +34,6 @@ export const coursePublicRouter = router({
       const { participantRespondToProposalHandler } = await import("./respondToProposal.handler");
       return participantRespondToProposalHandler({ input });
     }),
-});
+};
+
+export const coursePublicRouter = router(coursePublicProcedures);
