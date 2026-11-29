@@ -9,10 +9,19 @@
 //   1. ONE tx: CAS PENDING -> SENDING (exactly one dispatcher wins),
 //      mint the link, record its id on the row.
 //   2. Send outside the tx.
-//   3. Success -> SENT + sentAt. Failure -> FAILED and the minted link
-//      revoked (the capability it created never reaches anyone).
-// A row with no recipient email is SKIPPED (name-only participants are
-// reached through the instructor, per the outbox planner).
+//   3. Success -> SENT + sentAt. ANY send error -> FAILED, and the
+//      minted link is NEVER revoked: a lost ack after the transport
+//      accepted the message would otherwise kill the link inside a
+//      delivered email. Delivery is unknown on error, so nothing is
+//      retried automatically (YC's anti-duplicate rule); reconciliation
+//      is explicit - requeueStaleSending surfaces crash-stuck rows and
+//      requeueFailedNotices re-arms a row only by a deliberate call.
+// A row with no recipient email is SKIPPED under the same PENDING CAS
+// (name-only participants are reached through the instructor).
+// This mechanism does not claim exactly-once: a crash between a
+// successful send and the SENT settle leaves a FAILED row for a notice
+// that WAS delivered; the manual requeue path is where that is
+// reconciled against the transport's own record, never silently.
 
 import { generateParticipantToken } from "./tokens";
 import { renderNoticeEmail, type NoticePayload } from "./notify";
@@ -55,14 +64,17 @@ export async function dispatchPendingNotices(
   let sent = 0, failed = 0, skipped = 0;
   for (const row of rows) {
     if (!row.membership.email) {
-      await db.courseOutboxNotice.update({ where: { id: row.id }, data: { status: "SKIPPED" } });
-      skipped++;
+      const cas = await db.courseOutboxNotice.updateMany({
+        where: { id: row.id, status: "PENDING" },
+        data: { status: "SKIPPED" },
+      });
+      if (cas.count === 1) skipped++;
       continue;
     }
     const claim = await db.$transaction(async (tx) => {
       const cas = await tx.courseOutboxNotice.updateMany({
         where: { id: row.id, status: "PENDING" },
-        data: { status: "SENDING" },
+        data: { status: "SENDING", claimedAt: new Date() },
       });
       if (cas.count === 0) return null;
       const { token, tokenHash } = generateParticipantToken();
@@ -82,10 +94,58 @@ export async function dispatchPendingNotices(
       await db.courseOutboxNotice.update({ where: { id: row.id }, data: { status: "SENT", sentAt: new Date() } });
       sent++;
     } catch {
+      // Unknown delivery: the link stays valid; the row needs explicit
+      // reconciliation, never an automatic blind retry.
       await db.courseOutboxNotice.update({ where: { id: row.id }, data: { status: "FAILED" } });
-      await db.courseParticipantLink.update({ where: { id: claim.linkId }, data: { revokedAt: new Date() } });
       failed++;
     }
   }
   return { sent, failed, skipped };
+}
+
+// Crash recovery: a dispatcher that died between claim and settle leaves
+// rows in SENDING. They are NOT retried (a post-send crash means the
+// notice may already be delivered; YC's anti-duplicate rule forbids a
+// blind resend). This moves stale rows to FAILED and returns them with
+// their link ids so an operator can reconcile each against the
+// transport's own delivery record; requeueFailedNotices then re-arms
+// only the ones confirmed undelivered. The age threshold should be
+// generous (orders of magnitude over a normal dispatch) so a slow but
+// healthy dispatch is never swept.
+export async function requeueStaleSending(
+  db: DispatchDb,
+  opts: { olderThanMinutes: number; now?: Date }
+): Promise<{ id: number; membershipId: number; participantLinkId: number | null }[]> {
+  const cutoff = new Date((opts.now ?? new Date()).getTime() - opts.olderThanMinutes * 60_000);
+  const stale = await db.courseOutboxNotice.findMany({
+    where: { status: "SENDING", claimedAt: { lt: cutoff } },
+    select: { id: true, membershipId: true, participantLinkId: true },
+  });
+  const swept: { id: number; membershipId: number; participantLinkId: number | null }[] = [];
+  for (const row of stale as unknown as { id: number; membershipId: number; participantLinkId: number | null }[]) {
+    const cas = await db.courseOutboxNotice.updateMany({
+      where: { id: row.id, status: "SENDING" },
+      data: { status: "FAILED" },
+    });
+    if (cas.count === 1) swept.push(row);
+  }
+  return swept;
+}
+
+// Explicit manual requeue after reconciliation: only call for rows whose
+// notice is confirmed UNDELIVERED (transport log, provider console). The
+// next dispatch mints a fresh link; the earlier minted link stays valid
+// so a notice that WAS in fact delivered keeps working even if the
+// reconciliation was wrong - a duplicate is then the only harm, never a
+// dead link in someone's inbox.
+export async function requeueFailedNotices(db: DispatchDb, noticeIds: number[]): Promise<{ requeued: number }> {
+  let requeued = 0;
+  for (const id of noticeIds) {
+    const cas = await db.courseOutboxNotice.updateMany({
+      where: { id, status: "FAILED" },
+      data: { status: "PENDING" },
+    });
+    requeued += cas.count;
+  }
+  return { requeued };
 }

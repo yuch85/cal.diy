@@ -3243,6 +3243,9 @@ model CourseOutboxNotice {
   // revokes exactly the capability it created).
   participantLink  CourseParticipantLink? @relation(fields: [participantLinkId], references: [id], onDelete: SetNull)
   participantLinkId Int?
+  // Set by the claim CAS; the stale-SENDING reaper ages on this, not on
+  // createdAt, so an old backlog row claimed seconds ago is never swept.
+  claimedAt    DateTime?
   createdAt    DateTime           @default(now())
   sentAt       DateTime?
 

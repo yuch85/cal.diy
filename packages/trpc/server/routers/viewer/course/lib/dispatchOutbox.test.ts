@@ -61,13 +61,14 @@ describe("dispatchPendingNotices", () => {
     expect(updates.find((u) => u.data.status === "SENT")?.data.sentAt).toBeInstanceOf(Date);
   });
 
-  it("failed send: row FAILED, minted link revoked", async () => {
+  it("failed send (lost ack): row FAILED, minted link stays valid, nothing retried", async () => {
     const { db, updates, linkUpdates } = dbMock([row()]);
-    const r = await dispatchPendingNotices(db, { send: async () => { throw new Error("smtp down"); } }, opts);
+    const r = await dispatchPendingNotices(db, { send: async () => { throw new Error("ack lost"); } }, opts);
     expect(r).toEqual({ sent: 0, failed: 1, skipped: 0 });
     expect(updates.map((u) => u.data.status)).toContain("FAILED");
-    expect(linkUpdates).toHaveLength(1);
-    expect(linkUpdates[0].data.revokedAt).toBeInstanceOf(Date);
+    // The transport may have accepted the message: the link inside a
+    // possibly-delivered email is never revoked (review finding).
+    expect(linkUpdates).toHaveLength(0);
   });
 
   it("lost claim (concurrent dispatcher): no send, no link", async () => {
@@ -79,12 +80,61 @@ describe("dispatchPendingNotices", () => {
     expect(linkCreates).toHaveLength(0);
   });
 
-  it("recipient without email is SKIPPED, never sent", async () => {
-    const { db, updates } = dbMock([row({ membership: { id: 9, displayName: "Bob", email: null } })]);
+  it("recipient without email is SKIPPED via the PENDING CAS, never sent", async () => {
+    const { db } = dbMock([row({ membership: { id: 9, displayName: "Bob", email: null } })]);
     const send = vi.fn();
     const r = await dispatchPendingNotices(db, { send }, opts);
     expect(r).toEqual({ sent: 0, failed: 0, skipped: 1 });
     expect(send).not.toHaveBeenCalled();
-    expect(updates.map((u) => u.data.status)).toContain("SKIPPED");
+    const skipCall = db.courseOutboxNotice.updateMany.mock.calls.find(
+      (c) => (c[0] as { data: { status?: string } }).data.status === "SKIPPED"
+    );
+    expect(skipCall).toBeDefined();
+    expect((skipCall![0] as { where: { status?: string } }).where.status).toBe("PENDING");
+  });
+
+  it("claim stamps claimedAt in the same CAS", async () => {
+    const { db } = dbMock([row()]);
+    await dispatchPendingNotices(db, { send: async () => {} }, opts);
+    const claim = db.courseOutboxNotice.updateMany.mock.calls.find(
+      (c) => (c[0] as { data: { status?: string } }).data.status === "SENDING"
+    );
+    expect((claim![0] as { data: { claimedAt?: Date } }).data.claimedAt).toBeInstanceOf(Date);
+  });
+});
+
+describe("requeueStaleSending", () => {
+  it("sweeps stale SENDING rows to FAILED via CAS and returns them for reconciliation; never resends", async () => {
+    const { requeueStaleSending } = await import("./dispatchOutbox");
+    const updateMany = vi.fn(async () => ({ count: 1 }));
+    const db = {
+      courseOutboxNotice: {
+        findMany: vi.fn(async () => [{ id: 8, membershipId: 9, participantLinkId: 77 }]),
+        updateMany,
+      },
+    };
+    const swept = await requeueStaleSending(db as never, { olderThanMinutes: 60, now: new Date("2027-01-10T12:00:00Z") });
+    expect(swept).toEqual([{ id: 8, membershipId: 9, participantLinkId: 77 }]);
+    const arg = updateMany.mock.calls[0][0] as { where: { status: string }; data: { status: string } };
+    expect(arg.where.status).toBe("SENDING"); // CAS: only still-stuck rows
+    expect(arg.data.status).toBe("FAILED"); // to reconciliation, never back to PENDING silently
+    const findArg = (db.courseOutboxNotice.findMany.mock.calls[0][0] as { where: { claimedAt: { lt: Date } } }).where;
+    expect(findArg.claimedAt.lt).toEqual(new Date("2027-01-10T11:00:00Z"));
+  });
+});
+
+describe("requeueFailedNotices", () => {
+  it("re-arms only FAILED rows via CAS, one row at a time", async () => {
+    const { requeueFailedNotices } = await import("./dispatchOutbox");
+    const updateMany = vi
+      .fn()
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 0 }); // second id not FAILED
+    const db = { courseOutboxNotice: { updateMany } };
+    const r = await requeueFailedNotices(db as never, [8, 9]);
+    expect(r).toEqual({ requeued: 1 });
+    const arg = updateMany.mock.calls[0][0] as { where: { id: number; status: string }; data: { status: string } };
+    expect(arg.where).toEqual({ id: 8, status: "FAILED" });
+    expect(arg.data.status).toBe("PENDING");
   });
 });
