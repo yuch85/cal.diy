@@ -1,0 +1,117 @@
+import { TRPCError } from "@trpc/server";
+
+import { prisma } from "@calcom/prisma";
+import type { TrpcSessionUser } from "@calcom/trpc/server/types";
+
+import { requireInstructor, requireMembership, requirePhaseOpen } from "../lib/auth";
+import type {
+  TDecideProposalInputSchema,
+  TProposeTimeInputSchema,
+  TRespondToProposalInputSchema,
+} from "./rounds.schema";
+
+type Ctx = {
+  ctx: {
+    user: NonNullable<TrpcSessionUser>;
+  };
+};
+
+function toDbTime(time: string): Date {
+  const [h, m] = time.split(":").map(Number);
+  return new Date(Date.UTC(1970, 0, 1, h, m));
+}
+
+// Custom earlier/later session times (YC, 29 Nov 2026): AM/PM are
+// defaults, not hard limits. A proposal is only a proposal - it becomes
+// schedulable only when every compulsory attendee (students + instructor)
+// has explicitly answered available=true for the exact proposed time AND
+// the instructor accepts. An AM/PM tick never counts as agreement.
+export const proposeTimeHandler = async ({ ctx, input }: Ctx & { input: TProposeTimeInputSchema }) => {
+  const membership = await requireMembership(input.cohortId, ctx.user.id);
+  await requirePhaseOpen(input.cohortId, input.phase);
+  if (input.startTime >= input.endTime) {
+    throw new TRPCError({ code: "BAD_REQUEST", message: "startTime must be before endTime" });
+  }
+  const round = await prisma.phaseSchedulingRound.findUnique({
+    where: { cohortId_phase: { cohortId: input.cohortId, phase: input.phase } },
+  });
+  const [y, m, d] = input.date.split("-").map(Number);
+  return prisma.phaseTimeProposal.create({
+    data: {
+      cohortId: input.cohortId,
+      phase: input.phase,
+      membershipId: membership.id,
+      revision: round?.revision ?? 1,
+      date: new Date(Date.UTC(y, m - 1, d)),
+      startTime: toDbTime(input.startTime),
+      endTime: toDbTime(input.endTime),
+    },
+  });
+};
+
+export const respondToProposalHandler = async ({
+  ctx,
+  input,
+}: Ctx & { input: TRespondToProposalInputSchema }) => {
+  const proposal = await prisma.phaseTimeProposal.findUnique({ where: { id: input.proposalId } });
+  if (!proposal) {
+    throw new TRPCError({ code: "NOT_FOUND", message: "Proposal not found" });
+  }
+  const membership = await requireMembership(proposal.cohortId, ctx.user.id);
+  if (proposal.state !== "PROPOSED") {
+    throw new TRPCError({ code: "BAD_REQUEST", message: "This proposal is no longer open" });
+  }
+  return prisma.phaseTimeProposalResponse.upsert({
+    where: { proposalId_membershipId: { proposalId: input.proposalId, membershipId: membership.id } },
+    create: { proposalId: input.proposalId, membershipId: membership.id, available: input.available },
+    update: { available: input.available },
+  });
+};
+
+// Instructor accepts or declines; the proposer (or instructor) withdraws.
+// Acceptance is blocked until every compulsory attendee of the cohort has
+// answered available=true on this exact proposal.
+export const decideProposalHandler = async ({ ctx, input }: Ctx & { input: TDecideProposalInputSchema }) => {
+  const proposal = await prisma.phaseTimeProposal.findUnique({ where: { id: input.proposalId } });
+  if (!proposal) {
+    throw new TRPCError({ code: "NOT_FOUND", message: "Proposal not found" });
+  }
+  if (proposal.state !== "PROPOSED") {
+    throw new TRPCError({ code: "BAD_REQUEST", message: "This proposal is no longer open" });
+  }
+
+  if (input.decision === "WITHDRAWN") {
+    const membership = await requireMembership(proposal.cohortId, ctx.user.id);
+    if (membership.id !== proposal.membershipId && membership.role !== "INSTRUCTOR") {
+      throw new TRPCError({ code: "FORBIDDEN", message: "Only the proposer or an instructor can withdraw" });
+    }
+  } else {
+    await requireInstructor(proposal.cohortId, ctx.user.id);
+  }
+
+  if (input.decision === "ACCEPTED") {
+    const compulsory = await prisma.courseMembership.findMany({
+      where: { cohortId: proposal.cohortId, role: { in: ["STUDENT", "INSTRUCTOR"] } },
+      select: { id: true },
+    });
+    const yeses = await prisma.phaseTimeProposalResponse.findMany({
+      where: {
+        proposalId: proposal.id,
+        membershipId: { in: compulsory.map((c) => c.id) },
+        available: true,
+      },
+      select: { membershipId: true },
+    });
+    if (yeses.length < compulsory.length) {
+      throw new TRPCError({
+        code: "BAD_REQUEST",
+        message: `Waiting on availability: ${yeses.length}/${compulsory.length} compulsory attendees confirmed this exact time`,
+      });
+    }
+  }
+
+  return prisma.phaseTimeProposal.update({
+    where: { id: proposal.id },
+    data: { state: input.decision },
+  });
+};

@@ -14,8 +14,12 @@ reschedule changes the date set and the remaining (not yet held) sessions
 re-flow around the revised dates, keeping phase and position.
 
 - Slots: `AM` = 10:00-11:30, `PM` = 15:00-16:30, cohort timezone (YC's
-  fixed working-day session times). Both slots on one date = two marks;
-  two sessions in one day (AM + PM) is allowed.
+  fixed working-day session times). Marking both slots on one date means
+  either works - the marks are alternatives, never consent to two
+  sessions that day. Automatic proposals put sessions on SEPARATE days
+  (YC, 29 Nov 2026); an explicit admin override may place two sessions
+  on one day, in order (AM before PM) and only where availability covers
+  the actual times.
 - AM/PM are defaults, not hard limits: a participant can propose a custom
   session time (`PhaseTimeProposal`). A proposal needs an explicit
   availability response from every compulsory attendee for the exact

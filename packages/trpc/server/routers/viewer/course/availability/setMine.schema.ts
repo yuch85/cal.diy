@@ -4,7 +4,8 @@ export const ZSetMineInputSchema = z.object({
   cohortId: z.number().int(),
   phase: z.enum(["BASIC", "ADVANCED"]),
   // (date, AM|PM) pairs. AM = 10:00-11:30, PM = 15:00-16:30 cohort
-  // timezone; both on one date = two entries.
+  // timezone. Marking both on one date says either block works; the two
+  // marks are alternatives, never consent to two sessions that day.
   marks: z
     .array(
       z.object({

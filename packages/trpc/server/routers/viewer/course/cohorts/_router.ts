@@ -1,6 +1,7 @@
 import authedProcedure from "../../../../procedures/authedProcedure";
 import { router } from "../../../../trpc";
 
+import { ZAddParticipantsInputSchema } from "./addParticipants.schema";
 import { ZCreateCohortInputSchema } from "./createCohort.schema";
 import { ZMyDashboardInputSchema } from "./myDashboard.schema";
 import { ZOpenPhaseInputSchema } from "./openPhase.schema";
@@ -14,6 +15,11 @@ export const cohortsRouter = router({
   myDashboard: authedProcedure.input(ZMyDashboardInputSchema).query(async ({ ctx, input }) => {
     const { myDashboardHandler } = await import("./myDashboard.handler");
     return myDashboardHandler({ ctx, input });
+  }),
+
+  addParticipants: authedProcedure.input(ZAddParticipantsInputSchema).mutation(async ({ ctx, input }) => {
+    const { addParticipantsHandler } = await import("./addParticipants.handler");
+    return addParticipantsHandler({ ctx, input });
   }),
 
   openPhase: authedProcedure.input(ZOpenPhaseInputSchema).mutation(async ({ ctx, input }) => {
