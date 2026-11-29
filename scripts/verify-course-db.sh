@@ -15,16 +15,21 @@ WHERE schemaname = 'public'
   AND tablename IN ('CourseCohort','CourseMembership','CourseLesson','CoursePhaseOpening',
                     'PhaseSchedulingRound','PhaseAvailability','PhaseTimeProposal',
                     'PhaseTimeProposalResponse','LessonAssignment','LessonRequiredAttendee',
-                    'CourseParticipantLink','LessonAttendanceChoice')
+                    'CourseParticipantLink','LessonAttendanceChoice','PhaseOfferedDate')
 ORDER BY 1;
 
-\echo '=== required unique constraints ==='
-SELECT conname FROM pg_constraint
-WHERE conname IN ('PhaseSchedulingRound_cohortId_phase_key',
-                  'CourseMembership_cohortId_email_role_key',
-                  'LessonAssignment_lessonId_key',
-                  'CourseParticipantLink_tokenHash_key',
-                  'PhaseTimeProposalResponse_proposalId_membershipId_key')
+\echo '=== required unique indexes ==='
+-- Prisma @@unique creates plain unique INDEXES, visible in pg_indexes;
+-- they do NOT appear in pg_constraint (lane C real-DB finding, 29 Nov
+-- 2026: checking pg_constraint silently reports nothing).
+SELECT indexname FROM pg_indexes
+WHERE schemaname = 'public'
+  AND indexname IN ('PhaseSchedulingRound_cohortId_phase_key',
+                    'CourseMembership_cohortId_email_role_key',
+                    'LessonAssignment_lessonId_key',
+                    'CourseParticipantLink_tokenHash_key',
+                    'PhaseTimeProposalResponse_proposalId_membershipId_key',
+                    'PhaseOfferedDate_cohortId_phase_date_key')
 ORDER BY 1;
 
 \echo '=== LessonAssignmentStatus enum values ==='
