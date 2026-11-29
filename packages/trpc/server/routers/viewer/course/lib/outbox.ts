@@ -48,12 +48,15 @@ export type CourseLessonState = {
   assignment: { date: string; startMin: number; endMin: number; status: "SCHEDULED" | "HELD" | "CANCELLED" } | null;
 };
 
-// Returns null unless the course is fully fixed: at least one lesson and
-// no lesson without an assignment. CANCELLED lessons count as settled
+// Returns null unless the course is fully fixed: BOTH phases have at
+// least one lesson (a phase whose lessons are not created yet means the
+// course is not provisioned completely, so it is never "final") and no
+// lesson is without an assignment. CANCELLED lessons count as settled
 // (deliberately dropped), HELD as delivered. Derived from current state
 // on every call, so it converges however often or late it runs.
 export function buildCourseFinalSummary(lessons: CourseLessonState[]): CourseSummary | null {
-  if (lessons.length === 0 || lessons.some((l) => l.assignment === null)) return null;
+  if (lessons.some((l) => l.assignment === null)) return null;
+  if (!lessons.some((l) => l.phase === "BASIC") || !lessons.some((l) => l.phase === "ADVANCED")) return null;
   const out: CourseSummary = {
     BASIC: { upcoming: [], heldCount: 0, cancelled: [] },
     ADVANCED: { upcoming: [], heldCount: 0, cancelled: [] },

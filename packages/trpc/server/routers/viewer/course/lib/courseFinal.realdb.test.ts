@@ -45,11 +45,10 @@ describe.skipIf(!run)("readCourseFinalSummary (real DB)", () => {
     await prisma.$disconnect();
   });
 
-  it("is null while any lesson of the cohort is unscheduled, even if another cohort is fully fixed", async () => {
+  it("is null while any lesson of the cohort is unscheduled, and a cohort with only one phase's lessons is never final", async () => {
     expect(await readCourseFinalSummary(prisma as never, ids.a)).toBeNull();
-    const b = await readCourseFinalSummary(prisma as never, ids.b);
-    expect(b?.BASIC.upcoming).toHaveLength(1);
-    expect(b?.ADVANCED.upcoming).toHaveLength(0);
+    // cohort B has only BASIC lessons: a phase with no lessons yet is not "final"
+    expect(await readCourseFinalSummary(prisma as never, ids.b)).toBeNull();
   });
 
   it("returns the whole-course state once the last lesson is assigned, with times read back correctly", async () => {

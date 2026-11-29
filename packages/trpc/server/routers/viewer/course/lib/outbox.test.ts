@@ -68,6 +68,11 @@ describe("buildCourseFinalSummary", () => {
     expect(buildCourseFinalSummary([L(1, "BASIC", 1, a("SCHEDULED")), L(2, "ADVANCED", 1, null)])).toBeNull();
   });
 
+  it("is null while a phase has no lessons yet (course not fully provisioned), however fixed the other phase is", () => {
+    expect(buildCourseFinalSummary([L(1, "BASIC", 1, a("SCHEDULED"))])).toBeNull();
+    expect(buildCourseFinalSummary([L(2, "ADVANCED", 1, a("HELD"))])).toBeNull();
+  });
+
   it("splits by phase: upcoming sorted, held counted, cancelled named, same input twice gives the same output", () => {
     const lessons = [
       L(3, "BASIC", 2, a("SCHEDULED", "2027-01-07")),
