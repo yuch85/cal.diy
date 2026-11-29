@@ -20,3 +20,10 @@ export const ZParticipantSetAvailabilityInputSchema = z.object({
     .max(200),
 });
 export type TParticipantSetAvailabilityInputSchema = z.infer<typeof ZParticipantSetAvailabilityInputSchema>;
+
+export const ZParticipantRespondToProposalInputSchema = z.object({
+  token: z.string().min(1),
+  proposalId: z.number().int(),
+  available: z.boolean(),
+});
+export type TParticipantRespondToProposalInputSchema = z.infer<typeof ZParticipantRespondToProposalInputSchema>;

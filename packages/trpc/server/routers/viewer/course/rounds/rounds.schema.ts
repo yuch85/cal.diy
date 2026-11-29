@@ -55,5 +55,10 @@ export const ZConfirmScheduleInputSchema = z.object({
   // Required when slots places two sessions on the same date; makes the
   // override explicit rather than accidental.
   allowSameDay: z.boolean().optional(),
+  // Hash returned by proposeSchedule. Confirms the exact set the
+  // instructor reviewed; if responses changed since, the recomputed set
+  // differs and confirmation fails instead of silently swapping dates.
+  // Required unless an explicit slots override is given.
+  proposalHash: z.string().optional(),
 });
 export type TConfirmScheduleInputSchema = z.infer<typeof ZConfirmScheduleInputSchema>;

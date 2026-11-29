@@ -51,9 +51,19 @@ export const requestRescheduleHandler = async ({ ctx, input }: Options) => {
     throw new TRPCError({ code: "BAD_REQUEST", message: "This phase is cancelled" });
   }
 
-  const updated = await prisma.phaseSchedulingRound.update({
-    where: { id: round.id },
+  // Compare-and-swap: only a round still CONFIRMED is bumped. Two
+  // concurrent requests cannot double-bump; the loser re-reads and joins
+  // the round the winner opened.
+  const cas = await prisma.phaseSchedulingRound.updateMany({
+    where: { id: round.id, state: "CONFIRMED" },
     data: { state: "COLLECTING", revision: { increment: 1 } },
   });
-  return { revision: updated.revision, state: updated.state, joinedExistingRound: false };
+  if (cas.count === 0) {
+    const now = await prisma.phaseSchedulingRound.findUnique({ where: { id: round.id } });
+    if (now && (now.state === "COLLECTING" || now.state === "COMMON_FOUND")) {
+      return { revision: now.revision, state: now.state, joinedExistingRound: true };
+    }
+    throw new TRPCError({ code: "CONFLICT", message: "The round changed while requesting; retry" });
+  }
+  return { revision: round.revision + 1, state: "COLLECTING" as const, joinedExistingRound: false };
 };

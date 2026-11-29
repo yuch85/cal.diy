@@ -38,6 +38,16 @@ export type PhaseAttention = {
   open: boolean;
 };
 
+export type ProposalCard = {
+  proposalId: number;
+  phase: "BASIC" | "ADVANCED";
+  date: string;
+  startTime: string;
+  endTime: string;
+  proposedByName: string;
+  myResponse: boolean | null;
+};
+
 export type ParticipantDashboard = {
   cohortId: number;
   cohortName: string;
@@ -48,6 +58,10 @@ export type ParticipantDashboard = {
   // Assigned sessions only, chronological.
   scheduled: DashboardLesson[];
   unscheduled: DashboardLesson[];
+  // Open custom-time proposals in this cohort (YC, 29 Nov 2026: earlier/
+  // later proposals need each person's explicit answer; they surface
+  // here, not by per-response email).
+  proposals: ProposalCard[];
 };
 
 function isoDate(d: Date | null | undefined): string | null {
@@ -109,6 +123,24 @@ export async function getDashboardForMembership(
     });
   }
 
+  const proposalRows = await prisma.phaseTimeProposal.findMany({
+    where: { cohortId, state: "PROPOSED" },
+    include: {
+      proposedBy: { select: { displayName: true } },
+      responses: { where: { membershipId }, select: { available: true } },
+    },
+    orderBy: [{ date: "asc" }, { startTime: "asc" }],
+  });
+  const proposals: ProposalCard[] = proposalRows.map((p) => ({
+    proposalId: p.id,
+    phase: p.phase,
+    date: p.date.toISOString().slice(0, 10),
+    startTime: p.startTime.toISOString().slice(11, 16),
+    endTime: p.endTime.toISOString().slice(11, 16),
+    proposedByName: p.proposedBy.displayName,
+    myResponse: p.responses.length ? p.responses[0].available : null,
+  }));
+
   const lessons: DashboardLesson[] = cohort.lessons.map((l) => ({
     lessonId: l.id,
     phase: l.phase,
@@ -131,5 +163,6 @@ export async function getDashboardForMembership(
     attention,
     scheduled,
     unscheduled: lessons.filter((l) => l.state === "UNSCHEDULED"),
+    proposals,
   };
 }
