@@ -3146,6 +3146,7 @@ __metadata:
     typescript: "npm:5.9.3"
     uuid: "npm:8.3.2"
     zod: "npm:3.25.76"
+    zod-to-json-schema: "npm:^3.24.0"
   peerDependencies:
     "@tanstack/react-query": ^5.0.0
     next: ">=14.0.0"
