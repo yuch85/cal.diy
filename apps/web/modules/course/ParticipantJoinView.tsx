@@ -247,12 +247,22 @@ export default function ParticipantJoinView({ token }: { token: string }) {
             {d.marking.provisional[phase] && (
               <p className={styles.muted}>Provisional date window - your instructor has not set the offered dates yet.</p>
             )}
+            {d.marking.provisional[phase] && d.marking.holidayListEndsAt && (
+              <div className={styles.notice} role="note">
+                Dates after {d.marking.holidayListEndsAt} are not shown. The Singapore public-holiday list ends then, so
+                later dates cannot be checked yet. Your instructor will add them once it is updated.
+              </div>
+            )}
             <div className={styles.grid}>
               <div className={`${styles.cell} ${styles.head}`}>Date</div>
               <div className={`${styles.cell} ${styles.head}`}>Morning {SLOT_LABEL.AM}</div>
               <div className={`${styles.cell} ${styles.head}`}>Afternoon {SLOT_LABEL.PM}</div>
               {d.marking.datesByPhase[phase].length === 0 && (
-                <p className={styles.muted}>No dates offered for this phase yet - your instructor will add them.</p>
+                <p className={styles.muted}>
+                  {d.marking.provisional[phase] && d.marking.holidayListEndsAt
+                    ? `No dates to show up to ${d.marking.holidayListEndsAt} - your instructor will add later ones.`
+                    : "No dates offered for this phase yet - your instructor will add them."}
+                </p>
               )}
               {d.marking.datesByPhase[phase].map((date) => (
                 <FragmentRow

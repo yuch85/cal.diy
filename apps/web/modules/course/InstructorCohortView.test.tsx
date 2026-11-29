@@ -125,6 +125,17 @@ describe("InstructorCohortView", () => {
     await waitFor(() => expect(statusMutate).toHaveBeenCalledWith({ lessonId: 11, status: "SCHEDULED" }));
   });
 
+  it("tells the instructor when the holiday list ends", () => {
+    useQuery.mockReturnValue({
+      isPending: false,
+      data: { ...dashboardData, marking: { ...dashboardData.marking, holidayListEndsAt: "2027-12-31" } },
+      error: null,
+      refetch: vi.fn(),
+    });
+    render(<InstructorCohortView cohortId={1} />);
+    expect(screen.getAllByRole("note")[0].textContent).toMatch(/holiday list ends 2027-12-31/);
+  });
+
   it("marks a scheduled session held", async () => {
     useQuery.mockReturnValue({ isPending: false, data: dashboardData, error: null, refetch: vi.fn() });
     render(<InstructorCohortView cohortId={1} />);

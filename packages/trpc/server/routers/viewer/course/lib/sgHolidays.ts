@@ -81,6 +81,9 @@ export function isWorkingDay(date: string): boolean {
 // this text; an uncovered year gets its own explicit message instead of
 // the misleading "not a working day".
 export function workingDayProblem(date: string): string | null {
+  if (Number(date.slice(0, 4)) < FIRST_COVERED_YEAR) {
+    return `${date} is before the Singapore public-holiday list begins (${FIRST_COVERED_YEAR})`;
+  }
   if (!isHolidayListCovered(date)) {
     return `${date} is outside the Singapore public-holiday list (covered ${FIRST_COVERED_YEAR}-${LAST_COVERED_YEAR}); the list has not been updated past ${LAST_COVERED_YEAR}`;
   }
