@@ -3,7 +3,7 @@ import { TRPCError } from "@trpc/server";
 import { prisma } from "@calcom/prisma";
 import type { TrpcSessionUser } from "@calcom/trpc/server/types";
 
-import { getOrCreateSchedule, requireMembership } from "../lib/auth";
+import { getOrCreateSchedule, requireMembership, requirePhaseOpen } from "../lib/auth";
 import { setAvailabilityForMembership } from "../lib/setAvailabilityForMembership";
 import type { TSetMineInputSchema } from "./setMine.schema";
 
@@ -24,6 +24,7 @@ export const setMineHandler = async ({ ctx, input }: SetMineOptions) => {
     throw new TRPCError({ code: "NOT_FOUND", message: "Lesson not found" });
   }
   const membership = await requireMembership(lesson.cohortId, ctx.user.id);
+  await requirePhaseOpen(lesson.cohortId, lesson.phase);
   const schedule = await getOrCreateSchedule(input.lessonId);
 
   return setAvailabilityForMembership({

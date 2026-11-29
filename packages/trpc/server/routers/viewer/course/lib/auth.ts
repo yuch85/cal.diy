@@ -1,6 +1,7 @@
 import { TRPCError } from "@trpc/server";
 
 import { prisma } from "@calcom/prisma";
+import type { CoursePhase } from "@calcom/prisma/enums";
 
 export async function getMembership(cohortId: number, userId: number) {
   return prisma.courseMembership.findFirst({
@@ -30,4 +31,21 @@ export async function getOrCreateSchedule(lessonId: number) {
   const existing = await prisma.lessonSchedule.findUnique({ where: { lessonId } });
   if (existing) return existing;
   return prisma.lessonSchedule.create({ data: { lessonId } });
+}
+
+// A lesson accepts availability only while its phase is open (YC, 29 Nov
+// 2026: phases open as batches - "Ok basic phase dates now available for
+// booking" - and Advanced opens independently later). A phase with no
+// CoursePhaseOpening row is closed.
+export async function requirePhaseOpen(cohortId: number, phase: CoursePhase) {
+  const opening = await prisma.coursePhaseOpening.findUnique({
+    where: { cohortId_phase: { cohortId, phase } },
+  });
+  if (!opening) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "This phase is not open for availability yet",
+    });
+  }
+  return opening;
 }

@@ -4,6 +4,7 @@ const prismaMock = {
   courseLesson: { findUnique: vi.fn() },
   courseMembership: { findFirst: vi.fn() },
   lessonSchedule: { findUnique: vi.fn(), create: vi.fn() },
+  coursePhaseOpening: { findUnique: vi.fn() },
   lessonAvailability: { deleteMany: vi.fn(), createMany: vi.fn() },
   $transaction: vi.fn(async (arg: unknown) => {
     if (Array.isArray(arg)) return Promise.all(arg);
@@ -16,13 +17,14 @@ vi.mock("@calcom/prisma", () => ({
   default: prismaMock,
 }));
 
-const lesson = { id: 10, cohortId: 1, instructorId: 99 };
+const lesson = { id: 10, cohortId: 1, instructorId: 99, phase: "BASIC" };
 const studentMembership = { id: 55, cohortId: 1, userId: 7, role: "STUDENT" };
 
 function happyPathFixtures() {
   prismaMock.courseLesson.findUnique.mockResolvedValue(lesson);
   prismaMock.courseMembership.findFirst.mockResolvedValue(studentMembership);
   prismaMock.lessonSchedule.findUnique.mockResolvedValue({ id: 3, lessonId: 10, revision: 2 });
+  prismaMock.coursePhaseOpening.findUnique.mockResolvedValue({ id: 1, cohortId: 1, phase: "BASIC" });
   prismaMock.lessonAvailability.deleteMany.mockResolvedValue({ count: 1 });
   prismaMock.lessonAvailability.createMany.mockResolvedValue({ count: 2 });
 }
@@ -83,5 +85,16 @@ describe("setMineHandler", () => {
     const createManyArg = prismaMock.lessonAvailability.createMany.mock.calls[0][0];
     expect(createManyArg.data).toHaveLength(2);
     expect(createManyArg.data[0]).toMatchObject({ lessonId: 10, membershipId: 55, revision: 2 });
+  });
+
+  it("rejects availability for a lesson whose phase is not open", async () => {
+    const { setMineHandler } = await import("./setMine.handler");
+    prismaMock.courseLesson.findUnique.mockResolvedValue(lesson);
+    prismaMock.courseMembership.findFirst.mockResolvedValue(studentMembership);
+    prismaMock.coursePhaseOpening.findUnique.mockResolvedValue(null);
+    await expect(
+      setMineHandler({ ctx: { user: { id: 7 } }, input: { lessonId: 10, windows: [{ date: "2027-01-05" }] } })
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(prismaMock.lessonAvailability.createMany).not.toHaveBeenCalled();
   });
 });
