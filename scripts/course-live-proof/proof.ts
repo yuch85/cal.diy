@@ -98,7 +98,10 @@ async function main() {
 
   // D: held survives re-flow; future CANCELLED does not pin floor (real DB)
   const cD = await confirmScheduleHandler({ ctx, input: { cohortId: COHORT, phase: "BASIC", proposalHash: p3.proposalHash } }).catch((e) => e);
-  console.log("INFO | D0 confirm after offered change:", (cD as any)?.code ?? "CONFIRMED (session lands on offered-excluded date -> gap confirmed end-to-end)");
+  const offeredSet = new Set(ds.slice(1));
+  const outside = p3.proposal.filter((a: any) => !offeredSet.has(a.date)).map((a: any) => a.date);
+  const d0code = (cD as any)?.code;
+  console.log(`${d0code || outside.length ? "FAIL" : "PASS"} | D0 confirm after offered change: ${d0code ?? "CONFIRMED"}; confirmed proposal dates outside offered set: ${outside.length ? outside.join(",") : "none"}`);
   const l1 = await prisma.courseLesson.findFirst({ where: { cohortId: COHORT, position: 1 } });
   await setAssignmentStatusHandler({ ctx, input: { lessonId: l1!.id, status: "HELD" } });
   const heldRow = await prisma.lessonAssignment.findUnique({ where: { lessonId: l1!.id } });
