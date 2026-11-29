@@ -192,7 +192,7 @@ describe("getDashboardForMembership", () => {
     const dash = await getDashboardForMembership(1, 55);
     expect(dash.marking.datesByPhase.BASIC.length).toBeGreaterThan(0);
     expect(dash.marking.datesByPhase.BASIC.length).toBeLessThanOrEqual(MARKING_WINDOW_MAX_DATES);
-    expect(dash.marking.provisional).toBe(true); // no instructor-defined offered dates
+    expect(dash.marking.provisional).toEqual({ BASIC: true, ADVANCED: true }); // no instructor-defined offered dates
     for (const d of dash.marking.datesByPhase.BASIC) {
       const dow = new Date(`${d}T00:00:00Z`).getUTCDay();
       expect([1, 2, 3, 4, 5]).toContain(dow); // working days only
@@ -206,13 +206,23 @@ describe("getDashboardForMembership", () => {
     prismaMock.courseCohort.findUnique.mockResolvedValue(cohortWith());
     mockNoProposals();
     prismaMock.phaseAvailability.count.mockResolvedValue(0);
+    const { MARKING_WINDOW_MAX_DATES } = await import("./getDashboardForMembership");
     prismaMock.phaseOfferedDate.findMany.mockResolvedValue([
       { phase: "BASIC", date: day("2027-01-05") },
       { phase: "BASIC", date: day("2027-01-08") },
     ]);
     const dash = await getDashboardForMembership(1, 55);
     expect(dash.marking.datesByPhase.BASIC).toEqual(["2027-01-05", "2027-01-08"]);
-    expect(dash.marking.datesByPhase.ADVANCED).toEqual([]); // undefined phase: nothing to mark
-    expect(dash.marking.provisional).toBe(false);
+    expect(dash.marking.provisional.BASIC).toBe(false);
+    // Mixed phase (review standing note): defining BASIC's set must NOT
+    // blank ADVANCED's board - ADVANCED falls back to the provisional
+    // window per phase, matching what its mark API accepts.
+    expect(dash.marking.provisional.ADVANCED).toBe(true);
+    expect(dash.marking.datesByPhase.ADVANCED.length).toBeGreaterThan(0);
+    expect(dash.marking.datesByPhase.ADVANCED.length).toBeLessThanOrEqual(MARKING_WINDOW_MAX_DATES);
+    for (const d of dash.marking.datesByPhase.ADVANCED) {
+      const dow = new Date(`${d}T00:00:00Z`).getUTCDay();
+      expect([1, 2, 3, 4, 5]).toContain(dow);
+    }
   });
 });

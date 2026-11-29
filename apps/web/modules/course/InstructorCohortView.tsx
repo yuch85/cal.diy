@@ -65,7 +65,7 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
     setMessage(null);
     const d = dashboard.data;
     const displayed =
-      offeredDraft[phase] ?? (d?.marking.provisional ? "" : (d?.marking.datesByPhase[phase] ?? []).join("\n"));
+      offeredDraft[phase] ?? (d?.marking.provisional[phase] ? "" : (d?.marking.datesByPhase[phase] ?? []).join("\n"));
     const dates = displayed
       .split(/[\n,]+/)
       .map((s) => s.trim())
@@ -196,7 +196,7 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
               <textarea
                 rows={4}
                 style={{ width: "100%", font: "inherit", background: "var(--paper)", border: "1px solid rgba(10,10,11,0.4)" }}
-                value={offeredDraft[phase] ?? (d.marking.provisional ? "" : offered.join("\n"))}
+                value={offeredDraft[phase] ?? (d.marking.provisional[phase] ? "" : offered.join("\n"))}
                 placeholder="2027-01-05&#10;2027-01-06"
                 onChange={(e) => setOfferedDraft((prev) => ({ ...prev, [phase]: e.target.value }))}
               />

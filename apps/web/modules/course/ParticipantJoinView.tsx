@@ -172,7 +172,7 @@ export default function ParticipantJoinView({ token }: { token: string }) {
           <section className={styles.section} key={phase}>
             <h2 className={styles.sectionTitle}>{PHASE_LABEL[phase]} - your availability</h2>
             <hr className={styles.hairline} />
-            {d.marking.provisional && (
+            {d.marking.provisional[phase] && (
               <p className={styles.muted}>Provisional date window - your instructor has not set the offered dates yet.</p>
             )}
             <div className={styles.grid}>
