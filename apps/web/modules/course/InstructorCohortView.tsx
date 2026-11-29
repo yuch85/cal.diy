@@ -183,8 +183,15 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
       setUrlSel(new Set());
       setUrlDraft("");
       await dashboard.refetch();
-    } catch {
-      setMessage("Could not save the link - it must be a full http(s) address.");
+    } catch (e) {
+      const code = (e as { data?: { code?: string } })?.data?.code;
+      setMessage(
+        code === "BAD_REQUEST"
+          ? "That is not a valid link - use a full http(s) address with no username or password."
+          : e instanceof Error && e.message
+            ? `Could not save the link: ${e.message}`
+            : "Could not save the link - try again."
+      );
     }
   };
 
@@ -262,15 +269,15 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
             </div>
           ))}
           {d.scheduled.length > 0 && (
-            <div className={styles.sessionRow}>
+            <div className={styles.linkRow}>
               <input
-                className={styles.input}
+                className={styles.linkInput}
                 type="url"
                 placeholder="https://meeting link for the ticked sessions"
                 value={urlDraft}
                 onChange={(e) => setUrlDraft(e.target.value)}
               />
-              <span className={styles.actions}>
+              <>
                 <button
                   className={styles.primary}
                   disabled={setMeetingUrls.isPending || urlSel.size === 0 || urlDraft.trim().length === 0}
@@ -283,7 +290,7 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
                   onClick={() => applyMeetingUrl(null)}>
                   Clear link
                 </button>
-              </span>
+              </>
             </div>
           )}
         </section>
@@ -302,7 +309,7 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
               </p>
               <textarea
                 rows={4}
-                style={{ width: "100%", font: "inherit", background: "var(--paper)", border: "1px solid rgba(10,10,11,0.4)" }}
+                style={{ width: "100%", boxSizing: "border-box", padding: "8px 12px", font: "inherit", background: "var(--paper)", border: "1px solid rgba(10,10,11,0.4)" }}
                 value={offeredDraft[phase] ?? (d.marking.provisional[phase] ? "" : offered.join("\n"))}
                 placeholder="2027-01-05&#10;2027-01-06"
                 onChange={(e) => setOfferedDraft((prev) => ({ ...prev, [phase]: e.target.value }))}

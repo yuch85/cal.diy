@@ -10,8 +10,10 @@ type Ctx = { ctx: { user: NonNullable<TrpcSessionUser> } };
 
 // Sets or clears the meeting link on an explicit selection of lessons.
 // All selected lessons must belong to the cohort the caller instructs,
-// or nothing is written. Unselected lessons are never touched. Same
-// call serves the console and agents (parity by construction).
+// or nothing is written. Unselected lessons are never touched. The
+// console calls this procedure; the agent entry is a separate stacked
+// change that mounts the same router, so it does not exist on this
+// branch.
 export const setMeetingUrlsHandler = async ({ ctx, input }: Ctx & { input: TSetMeetingUrlsInputSchema }) => {
   await requireInstructor(input.cohortId, ctx.user.id);
   const ids = [...new Set(input.lessonIds)];
