@@ -2,7 +2,7 @@
 CREATE TYPE "public"."CourseNoticeKind" AS ENUM ('ROUND_OPEN', 'CONFIRM_SUMMARY');
 
 -- CreateEnum
-CREATE TYPE "public"."CourseNoticeStatus" AS ENUM ('PENDING', 'SENT', 'SKIPPED', 'FAILED');
+CREATE TYPE "public"."CourseNoticeStatus" AS ENUM ('PENDING', 'SENDING', 'SENT', 'SKIPPED', 'FAILED');
 
 -- CreateTable
 CREATE TABLE "public"."CourseOutboxNotice" (

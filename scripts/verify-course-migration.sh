@@ -22,7 +22,8 @@ for f in packages/prisma/migrations/20261129080000_course_phase_wide_v2/migratio
          packages/prisma/migrations/20261129090000_course_membership_email_dedupe/migration.sql \
          packages/prisma/migrations/20261129100000_lesson_assignment_status/migration.sql \
          packages/prisma/migrations/20261129110000_phase_offered_date/migration.sql \
-         packages/prisma/migrations/20261129120000_course_outbox_notice/migration.sql; do
+         packages/prisma/migrations/20261129120000_course_outbox_notice/migration.sql \
+         packages/prisma/migrations/20261129130000_course_notice_dispatch/migration.sql; do
   cat "$f" >> "$CONCAT"
 done
 python3 - "$REGEN" "$CONCAT" <<'PYEOF'
