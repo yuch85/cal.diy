@@ -4,6 +4,7 @@ const prismaMock = {
   courseMembership: { findUnique: vi.fn() },
   courseCohort: { findUnique: vi.fn() },
   phaseAvailability: { count: vi.fn() },
+  phaseTimeProposal: { findMany: vi.fn() },
 };
 
 vi.mock("@calcom/prisma", () => ({
@@ -32,6 +33,10 @@ describe("getDashboardForMembership", () => {
     vi.resetModules();
   });
 
+  function mockNoProposals() {
+    prismaMock.phaseTimeProposal.findMany.mockResolvedValue([]);
+  }
+
   it("rejects a membership from another cohort", async () => {
     const { getDashboardForMembership } = await import("./getDashboardForMembership");
     prismaMock.courseMembership.findUnique.mockResolvedValue({ id: 55, cohortId: 2 });
@@ -42,6 +47,7 @@ describe("getDashboardForMembership", () => {
     const { getDashboardForMembership } = await import("./getDashboardForMembership");
     prismaMock.courseMembership.findUnique.mockResolvedValue({ id: 55, cohortId: 1 });
     prismaMock.courseCohort.findUnique.mockResolvedValue(cohortWith());
+    mockNoProposals();
     prismaMock.phaseAvailability.count.mockResolvedValue(0);
     const d = await getDashboardForMembership(1, 55);
     const basic = d.attention.find((a) => a.phase === "BASIC");
@@ -55,6 +61,7 @@ describe("getDashboardForMembership", () => {
     const { getDashboardForMembership } = await import("./getDashboardForMembership");
     prismaMock.courseMembership.findUnique.mockResolvedValue({ id: 55, cohortId: 1 });
     prismaMock.courseCohort.findUnique.mockResolvedValue(cohortWith());
+    mockNoProposals();
     prismaMock.phaseAvailability.count.mockResolvedValue(4);
     const d = await getDashboardForMembership(1, 55);
     expect(d.attention.find((a) => a.phase === "BASIC")?.state).toBe("RESPONDED");
@@ -84,11 +91,44 @@ describe("getDashboardForMembership", () => {
         ],
       })
     );
+    mockNoProposals();
     prismaMock.phaseAvailability.count.mockResolvedValue(0);
     const d = await getDashboardForMembership(1, 55);
     expect(d.scheduled.map((l) => l.lessonId)).toEqual([10, 11]);
     expect(d.scheduled[0].date).toBe("2027-01-05");
     expect(d.scheduled[0].startTime).toBe("10:00");
     expect(d.unscheduled.map((l) => l.lessonId)).toEqual([12]);
+  });
+
+  it("lists open proposals with my response state", async () => {
+    const { getDashboardForMembership } = await import("./getDashboardForMembership");
+    prismaMock.courseMembership.findUnique.mockResolvedValue({ id: 55, cohortId: 1 });
+    prismaMock.courseCohort.findUnique.mockResolvedValue(cohortWith());
+    prismaMock.phaseAvailability.count.mockResolvedValue(0);
+    prismaMock.phaseTimeProposal.findMany.mockResolvedValue([
+      {
+        id: 5,
+        phase: "BASIC",
+        date: day("2027-01-08"),
+        startTime: time("08:30"),
+        endTime: time("10:00"),
+        proposedBy: { displayName: "A. Student" },
+        responses: [{ available: true }],
+      },
+      {
+        id: 6,
+        phase: "BASIC",
+        date: day("2027-01-09"),
+        startTime: time("17:00"),
+        endTime: time("18:30"),
+        proposedBy: { displayName: "B. Student" },
+        responses: [],
+      },
+    ]);
+    const d = await getDashboardForMembership(1, 55);
+    expect(d.proposals).toHaveLength(2);
+    expect(d.proposals[0].myResponse).toBe(true);
+    expect(d.proposals[0].startTime).toBe("08:30");
+    expect(d.proposals[1].myResponse).toBeNull();
   });
 });

@@ -3,7 +3,21 @@ import { TRPCError } from "@trpc/server";
 import { prisma } from "@calcom/prisma";
 import type { TrpcSessionUser } from "@calcom/trpc/server/types";
 
-import { requireInstructor, requireMembership, requirePhaseOpen } from "../lib/auth";
+import { getOrCreateRound, requireInstructor, requireMembership, requirePhaseOpen } from "../lib/auth";
+
+// A proposal belongs to the round revision it was made under. A
+// reschedule bumps the revision and opens a fresh re-poll; proposals and
+// responses from older revisions are stale and must be re-made against
+// the new date set (review finding, 29 Nov 2026).
+async function requireProposalCurrent(proposal: { cohortId: number; phase: "BASIC" | "ADVANCED"; revision: number }) {
+  const round = await getOrCreateRound(proposal.cohortId, proposal.phase);
+  if (round.revision !== proposal.revision) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "This proposal is from an earlier scheduling round; make a fresh proposal against the current dates",
+    });
+  }
+}
 import type {
   TDecideProposalInputSchema,
   TProposeTimeInputSchema,
@@ -61,6 +75,7 @@ export const respondToProposalHandler = async ({
   if (proposal.state !== "PROPOSED") {
     throw new TRPCError({ code: "BAD_REQUEST", message: "This proposal is no longer open" });
   }
+  await requireProposalCurrent(proposal);
   return prisma.phaseTimeProposalResponse.upsert({
     where: { proposalId_membershipId: { proposalId: input.proposalId, membershipId: membership.id } },
     create: { proposalId: input.proposalId, membershipId: membership.id, available: input.available },
@@ -79,6 +94,7 @@ export const decideProposalHandler = async ({ ctx, input }: Ctx & { input: TDeci
   if (proposal.state !== "PROPOSED") {
     throw new TRPCError({ code: "BAD_REQUEST", message: "This proposal is no longer open" });
   }
+  await requireProposalCurrent(proposal);
 
   if (input.decision === "WITHDRAWN") {
     const membership = await requireMembership(proposal.cohortId, ctx.user.id);

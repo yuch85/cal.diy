@@ -2964,10 +2964,13 @@ model CourseMembership {
   timeProposals     PhaseTimeProposal[]
   timeProposalResponses PhaseTimeProposalResponse[]
 
-  // Account-linked memberships dedupe on (cohortId, userId, role);
-  // Postgres treats NULL userIds as distinct, so account-less
-  // participants are deduped on email in the app layer.
+  // Account-linked memberships dedupe on (cohortId, userId, role).
+  // Account-less memberships dedupe on (cohortId, email, role); emails
+  // are stored lowercased, and Postgres treats NULL emails as distinct,
+  // so name-only participants are always created (their identity is the
+  // link the instructor hands out).
   @@unique([cohortId, userId, role])
+  @@unique([cohortId, email, role])
   @@index([userId])
 }
 

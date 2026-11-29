@@ -24,7 +24,14 @@ re-flow around the revised dates, keeping phase and position.
   session time (`PhaseTimeProposal`). A proposal needs an explicit
   availability response from every compulsory attendee for the exact
   proposed time and admin confirmation. An AM/PM tick never counts as
-  agreement to a shifted time.
+  agreement to a shifted time. Accepted proposals join the assignable
+  pool at their exact times; for a lesson with required observers, those
+  observers must have confirmed the proposal itself. Proposals belong to
+  the round revision they were made under; a reschedule makes them
+  stale.
+- Held sessions (assignment date in the past, cohort timezone) are
+  history: a re-flow never touches them, and remaining sessions are
+  scheduled after the last held slot.
 - Observers never shape the common pool unless the instructor marks them
   required for a lesson (`LessonRequiredAttendee`); a required observer
   constrains only that lesson's assigned slot.
@@ -63,6 +70,13 @@ Session-authed (`viewer.course`):
 | `availability.listForPhase` | instructor | per-participant marks + responded flags |
 | `links.issue` | instructor | raw token returned once; distribution is a separate, user-approved step |
 | `links.list` / `links.revoke` | instructor | |
+| `cohorts.addParticipants` | instructor | account-less memberships; email-dedupe (unique + P2002 race-safe) |
+| `rounds.requestReschedule` | compulsory attendee | revision bump + re-poll; duplicate requests join the open round (CAS) |
+| `rounds.proposeSchedule` | instructor | default separate-days proposal; returns `proposalHash`; COLLECTING only |
+| `rounds.confirmSchedule` | instructor | writes assignments. Computed set requires its `proposalHash` - confirms the exact set reviewed, CONFLICT if responses changed. Explicit `slots` override validated against pool/observers/order; same-day needs `allowSameDay: true`. Held (past) sessions are never re-flowed. Serializable tx + revision CAS |
+| `rounds.proposeTime` | member | custom earlier/later time; never auto-agreed |
+| `rounds.respondToProposal` | member | per-person yes/no on the exact proposed time; stale-revision proposals rejected |
+| `rounds.decideProposal` | instructor (accept/decline), proposer (withdraw) | accept blocked until every compulsory attendee confirmed the exact time |
 
 Public (bearer token):
 
@@ -70,6 +84,7 @@ Public (bearer token):
 | --- | --- |
 | `publicViewer.course.dashboard` | same data as `cohorts.myDashboard` |
 | `publicViewer.course.setAvailability` | `{token, phase, marks}`; same gates |
+| `publicViewer.course.respondToProposal` | `{token, proposalId, available}`; cross-cohort ids NOT_FOUND |
 
 ## Dashboard semantics
 

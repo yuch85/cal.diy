@@ -1,7 +1,11 @@
 import publicProcedure from "../../../procedures/publicProcedure";
 import { router } from "../../../trpc";
 
-import { ZParticipantSetAvailabilityInputSchema, ZParticipantTokenInputSchema } from "./schemas";
+import {
+  ZParticipantRespondToProposalInputSchema,
+  ZParticipantSetAvailabilityInputSchema,
+  ZParticipantTokenInputSchema,
+} from "./schemas";
 
 // Unauthenticated participant surface for course scheduling. Auth is the
 // participant-link bearer token; every procedure resolves it to the
@@ -18,5 +22,12 @@ export const coursePublicRouter = router({
     .mutation(async ({ input }) => {
       const { participantSetAvailabilityHandler } = await import("./setAvailability.handler");
       return participantSetAvailabilityHandler({ input });
+    }),
+
+  respondToProposal: publicProcedure
+    .input(ZParticipantRespondToProposalInputSchema)
+    .mutation(async ({ input }) => {
+      const { participantRespondToProposalHandler } = await import("./respondToProposal.handler");
+      return participantRespondToProposalHandler({ input });
     }),
 });

@@ -35,10 +35,25 @@ export const addParticipantsHandler = async ({ ctx, input }: AddParticipantsOpti
         continue;
       }
     }
-    const m = await prisma.courseMembership.create({
-      data: { cohortId: input.cohortId, displayName: p.displayName, email, role: p.role },
-    });
-    created.push({ membershipId: m.id, displayName: m.displayName, role: m.role });
+    try {
+      const m = await prisma.courseMembership.create({
+        data: { cohortId: input.cohortId, displayName: p.displayName, email, role: p.role },
+      });
+      created.push({ membershipId: m.id, displayName: m.displayName, role: m.role });
+    } catch (e) {
+      // Unique (cohortId, email, role): a concurrent add won the race -
+      // return the existing membership, never a duplicate.
+      if (email && (e as { code?: string }).code === "P2002") {
+        const found = await prisma.courseMembership.findFirst({
+          where: { cohortId: input.cohortId, email, role: p.role },
+        });
+        if (found) {
+          existing.push({ membershipId: found.id, displayName: found.displayName, role: found.role });
+          continue;
+        }
+      }
+      throw e;
+    }
   }
 
   return { created, existing };

@@ -1,18 +1,29 @@
+import { createHash } from "crypto";
+
 import { prisma } from "@calcom/prisma";
 import type { AvailabilitySlot, CoursePhase } from "@calcom/prisma/enums";
 
 import { getOrCreateRound } from "./auth";
 
-export type SlotChoice = {
+export type PoolEntry = {
   // YYYY-MM-DD, wall-clock in the cohort timezone.
   date: string;
-  slot: AvailabilitySlot;
+  // Standard block, or null for an accepted custom-time proposal.
+  slot: AvailabilitySlot | null;
+  // Minutes since midnight, cohort wall-clock.
+  startMin: number;
+  endMin: number;
+  // Set when this entry comes from an accepted PhaseTimeProposal.
+  proposalId?: number;
 };
 
 export type LessonSlotAssignment = {
   lessonId: number;
   date: string;
-  slot: AvailabilitySlot;
+  slot: AvailabilitySlot | null;
+  startMin: number;
+  endMin: number;
+  proposalId?: number;
 };
 
 type LessonForSearch = {
@@ -21,99 +32,142 @@ type LessonForSearch = {
   requiredObserverIds: number[];
 };
 
-// Pure ordered search: assign each lesson (teaching order) a (date, slot)
-// from the pool such that every required observer of a lesson is
-// available on its chosen slot, slots strictly increase in chronological
-// order, and - by DEFAULT - dates are distinct (CONFIRMED YC 29 Nov 2026:
-// "Separate days"). An explicit admin override (allowSameDay, YC same
-// message: "that's a default proposal in principle I can reschedule it to
-// same day") may place two sessions on one date; ordering still holds
-// (AM before PM), so no overlap is possible. Chronological DFS with
-// backtracking: finds a valid ordered subset whenever one exists instead
-// of reporting a false conflict from a greedy first-X pick.
+export const SLOT_MINUTES = {
+  AM: { startMin: 10 * 60, endMin: 11 * 60 + 30 },
+  PM: { startMin: 15 * 60, endMin: 16 * 60 + 30 },
+} as const;
+
+function orderKey(e: { date: string; startMin: number }): string {
+  return `${e.date} ${String(e.startMin).padStart(4, "0")}`;
+}
+
+// Pure ordered search: assign each lesson (teaching order) a pool entry
+// such that entries strictly increase in chronological order and - by
+// DEFAULT - dates are distinct (CONFIRMED YC 29 Nov 2026: "Separate
+// days"). An explicit admin override (allowSameDay, YC same thread:
+// "that's a default proposal in principle I can reschedule it to same
+// day") may place two sessions on one date; chronological order still
+// holds, so no overlap is possible. Chronological DFS with backtracking:
+// finds a valid ordered subset whenever one exists instead of reporting
+// a false conflict from a greedy first-X pick.
+//
+// Feasibility per entry kind:
+// - standard AM/PM slot: every required observer of the lesson marked
+//   that (date, slot) in their phase-wide availability;
+// - accepted custom-time proposal: every required observer answered
+//   available=true on that exact proposal (an AM/PM tick never counts
+//   as agreement to a shifted time, YC 29 Nov 2026).
 export function searchAssignment(
   lessons: LessonForSearch[],
-  pool: SlotChoice[],
-  observerMarks: Map<number, Set<string>>,
-  opts: { allowSameDay?: boolean } = {}
+  pool: PoolEntry[],
+  feas: {
+    observerMarks: Map<number, Set<string>>;
+    observerProposalYes: Map<number, Set<number>>;
+  },
+  opts: { allowSameDay?: boolean; minOrder?: string } = {}
 ): LessonSlotAssignment[] | null {
-  const key = (s: SlotChoice) => `${s.date}#${s.slot}`;
   const result: LessonSlotAssignment[] = [];
   const usedDates = new Set<string>();
 
-  function slotOrder(s: SlotChoice): string {
-    return `${s.date} ${s.slot === "AM" ? "0" : "1"}`;
-  }
-
-  function feasible(lesson: LessonForSearch, s: SlotChoice): boolean {
-    return lesson.requiredObserverIds.every((id) => observerMarks.get(id)?.has(key(s)));
+  function feasible(lesson: LessonForSearch, e: PoolEntry): boolean {
+    if (e.proposalId != null) {
+      return lesson.requiredObserverIds.every((id) => feas.observerProposalYes.get(id)?.has(e.proposalId!));
+    }
+    const key = `${e.date}#${e.slot}`;
+    return lesson.requiredObserverIds.every((id) => feas.observerMarks.get(id)?.has(key));
   }
 
   function dfs(lessonIdx: number, minOrder: string): boolean {
     if (lessonIdx === lessons.length) return true;
     const lesson = lessons[lessonIdx];
-    for (const s of pool) {
-      if (!opts.allowSameDay && usedDates.has(s.date)) continue;
-      if (slotOrder(s) <= minOrder) continue;
-      if (!feasible(lesson, s)) continue;
-      usedDates.add(s.date);
-      result.push({ lessonId: lesson.id, date: s.date, slot: s.slot });
-      if (dfs(lessonIdx + 1, slotOrder(s))) return true;
+    for (const e of pool) {
+      if (!opts.allowSameDay && usedDates.has(e.date)) continue;
+      if (orderKey(e) <= minOrder) continue;
+      if (!feasible(lesson, e)) continue;
+      usedDates.add(e.date);
+      result.push({
+        lessonId: lesson.id,
+        date: e.date,
+        slot: e.slot,
+        startMin: e.startMin,
+        endMin: e.endMin,
+        proposalId: e.proposalId,
+      });
+      if (dfs(lessonIdx + 1, orderKey(e))) return true;
       result.pop();
-      usedDates.delete(s.date);
+      usedDates.delete(e.date);
     }
     return false;
   }
 
-  return dfs(0, "") ? result : null;
+  return dfs(0, opts.minOrder ?? "") ? result : null;
 }
 
-// Common pool: (date, slot) marks shared by EVERY compulsory membership
-// (students + instructor) at the round's current revision.
-export async function computeCommonPool(cohortId: number, phase: CoursePhase): Promise<SlotChoice[]> {
+// Common pool: standard (date, slot) marks shared by EVERY compulsory
+// membership (students + instructor) at the round's current revision,
+// plus every ACCEPTED custom-time proposal at the current revision
+// (common by construction: acceptance required all compulsory attendees
+// to confirm the exact time).
+export async function computeCommonPool(cohortId: number, phase: CoursePhase): Promise<PoolEntry[]> {
   const round = await getOrCreateRound(cohortId, phase);
   const compulsory = await prisma.courseMembership.findMany({
     where: { cohortId, role: { in: ["STUDENT", "INSTRUCTOR"] } },
     select: { id: true },
   });
-  if (compulsory.length === 0) return [];
+  const entries: PoolEntry[] = [];
 
-  const marks = await prisma.phaseAvailability.findMany({
-    where: { cohortId, phase, revision: round.revision, membershipId: { in: compulsory.map((c) => c.id) } },
-    select: { membershipId: true, date: true, slot: true },
-  });
-
-  const byMembership = new Map<number, Set<string>>();
-  for (const m of marks) {
-    const key = `${m.date.toISOString().slice(0, 10)}#${m.slot}`;
-    const set = byMembership.get(m.membershipId) ?? new Set<string>();
-    set.add(key);
-    byMembership.set(m.membershipId, set);
+  if (compulsory.length > 0) {
+    const marks = await prisma.phaseAvailability.findMany({
+      where: { cohortId, phase, revision: round.revision, membershipId: { in: compulsory.map((c) => c.id) } },
+      select: { membershipId: true, date: true, slot: true },
+    });
+    const byMembership = new Map<number, Set<string>>();
+    for (const m of marks) {
+      const key = `${m.date.toISOString().slice(0, 10)}#${m.slot}`;
+      const set = byMembership.get(m.membershipId) ?? new Set<string>();
+      set.add(key);
+      byMembership.set(m.membershipId, set);
+    }
+    const first = byMembership.get(compulsory[0].id) ?? new Set<string>();
+    for (const k of [...first].filter((k) => compulsory.every((c) => byMembership.get(c.id)?.has(k)))) {
+      const [date, slot] = k.split("#") as [string, AvailabilitySlot];
+      entries.push({ date, slot, ...SLOT_MINUTES[slot] });
+    }
   }
 
-  const first = byMembership.get(compulsory[0].id) ?? new Set<string>();
-  const common = [...first].filter((k) => compulsory.every((c) => byMembership.get(c.id)?.has(k)));
-  return common
-    .map((k) => {
-      const [date, slot] = k.split("#");
-      return { date, slot: slot as AvailabilitySlot };
-    })
-    .sort((a, b) => (a.date + (a.slot === "AM" ? "0" : "1")).localeCompare(b.date + (b.slot === "AM" ? "0" : "1")));
+  const proposals = await prisma.phaseTimeProposal.findMany({
+    where: { cohortId, phase, revision: round.revision, state: "ACCEPTED" },
+    select: { id: true, date: true, startTime: true, endTime: true },
+  });
+  for (const p of proposals) {
+    entries.push({
+      date: p.date.toISOString().slice(0, 10),
+      slot: null,
+      startMin: p.startTime.getUTCHours() * 60 + p.startTime.getUTCMinutes(),
+      endMin: p.endTime.getUTCHours() * 60 + p.endTime.getUTCMinutes(),
+      proposalId: p.id,
+    });
+  }
+
+  return entries.sort((a, b) => orderKey(a).localeCompare(orderKey(b)));
 }
 
 // Full assignment for a phase: common pool intersected with per-lesson
-// required-observer availability. Returns null when no complete ordered
-// assignment exists (real conflict, after exhaustive search).
+// required-observer availability. lessonsToAssign restricts the search
+// to remaining lessons on a re-flow (held sessions stay as history);
+// minOrder then keeps the remaining sequence after the last held slot.
+// Returns null when no complete ordered assignment exists (real
+// conflict, after exhaustive search).
 export async function computePhaseAssignment(
   cohortId: number,
   phase: CoursePhase,
-  opts: { allowSameDay?: boolean } = {}
+  opts: { allowSameDay?: boolean; minOrder?: string; lessonsToAssign?: number[] } = {}
 ): Promise<LessonSlotAssignment[] | null> {
   const round = await getOrCreateRound(cohortId, phase);
   const pool = await computeCommonPool(cohortId, phase);
 
   const lessons = await prisma.courseLesson.findMany({
-    where: { cohortId, phase },
+    where: { cohortId, phase, ...(opts.lessonsToAssign ? { id: { in: opts.lessonsToAssign } } : {}) },
     include: { requiredAttendees: { select: { membershipId: true } } },
     orderBy: { position: "asc" },
   });
@@ -133,6 +187,19 @@ export async function computePhaseAssignment(
     observerMarks.set(r.membershipId, set);
   }
 
+  const proposalYesRows = observerIds.length
+    ? await prisma.phaseTimeProposalResponse.findMany({
+        where: { membershipId: { in: observerIds }, available: true, proposal: { cohortId, phase, state: "ACCEPTED" } },
+        select: { membershipId: true, proposalId: true },
+      })
+    : [];
+  const observerProposalYes = new Map<number, Set<number>>();
+  for (const r of proposalYesRows) {
+    const set = observerProposalYes.get(r.membershipId) ?? new Set<number>();
+    set.add(r.proposalId);
+    observerProposalYes.set(r.membershipId, set);
+  }
+
   return searchAssignment(
     lessons.map((l) => ({
       id: l.id,
@@ -140,7 +207,26 @@ export async function computePhaseAssignment(
       requiredObserverIds: l.requiredAttendees.map((r) => r.membershipId),
     })),
     pool,
-    observerMarks,
+    { observerMarks, observerProposalYes },
     opts
   );
+}
+
+// Stable identity of a proposed assignment set. proposeSchedule returns
+// this hash; confirmSchedule requires it back so the instructor confirms
+// the exact set they reviewed - if marks changed in between, the
+// recomputed set differs and confirmation is rejected, never silently
+// swapped (review finding, 29 Nov 2026).
+export function hashProposal(assignment: LessonSlotAssignment[]): string {
+  const normalized = assignment
+    .map((a) => `${a.lessonId}@${a.date}#${a.slot ?? "custom"}#${a.startMin}-${a.endMin}#${a.proposalId ?? ""}`)
+    .sort()
+    .join("|");
+  return createHash("sha256").update(normalized).digest("hex");
+}
+
+// Minutes-since-midnight ordering key used to keep a re-flow after the
+// last held session.
+export function assignmentOrderKey(date: Date, startTime: Date): string {
+  return `${date.toISOString().slice(0, 10)} ${String(startTime.getUTCHours() * 60 + startTime.getUTCMinutes()).padStart(4, "0")}`;
 }
