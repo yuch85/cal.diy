@@ -46,7 +46,7 @@ Show the student the marks you plan to save and get their agreement first if
 they have not already delegated that decision to you.
 
 ## Errors
-Any unknown, expired or revoked link gives the same 401 answer. Do not retry
+A missing, unknown, expired or revoked link is refused with a 401. Do not retry
 with variations.
 `;
 }
