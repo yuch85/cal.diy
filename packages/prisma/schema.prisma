@@ -507,6 +507,11 @@ model User {
   agents                         Agent[]
   oAuthClients                   OAuthClient[]
   holidaySettings                UserHolidaySettings?
+  courseMemberships              CourseMembership[]
+  instructedLessons              CourseLesson[]                @relation("lesson_instructor")
+  lessonAvailabilities           LessonAvailability[]
+  lessonAttendanceChoices        LessonAttendanceChoice[]
+  lockedLessonSchedules          LessonSchedule[]              @relation("schedule_locked_by")
 
   autoOptInFeatures Boolean @default(false)
 
@@ -877,6 +882,7 @@ model Booking {
   payment                Payment[]
   destinationCalendar    DestinationCalendar?       @relation(fields: [destinationCalendarId], references: [id])
   destinationCalendarId  Int?
+  courseLessons          CourseLesson[]             @relation("lesson_booking")
   cancellationReason     String?
   rejectionReason        String?
   reassignReason         String?
@@ -2848,4 +2854,145 @@ model AttributeSyncFieldMapping {
 
   @@unique([integrationAttributeSyncId, attributeId])
   @@index([integrationAttributeSyncId])
+}
+
+// --- Course scheduling layer (Angel Academy) ---
+// Availability here is date-based: an instructor offers concrete dates per
+// lesson, participants mark the offered dates they can attend. This differs
+// from Availability, which models weekly-recurring working hours.
+
+enum CoursePhase {
+  BASIC
+  ADVANCED
+}
+
+enum CourseRole {
+  STUDENT
+  INSTRUCTOR
+  // OPEN PRODUCT DECISION (unconfirmed): whether OBSERVER availability
+  // blocks locking. The lock lane must not silently include or exclude
+  // observers in the common-date intersection until that is settled.
+  OBSERVER
+}
+
+enum LessonModePolicy {
+  PHYSICAL_ONLY
+  ONLINE_ONLY
+  EITHER
+}
+
+enum LessonScheduleState {
+  COLLECTING
+  COMMON_FOUND
+  LOCKED
+  CANCELLED
+}
+
+enum LessonAttendanceMode {
+  PHYSICAL
+  ONLINE
+}
+
+model CourseCohort {
+  id          Int                @id @default(autoincrement())
+  name        String
+  // IANA timezone the course runs in. Every @db.Date / @db.Time value in
+  // the course models is a wall-clock time in this timezone; the app
+  // converts for display. v1 runs in Asia/Singapore.
+  timezone    String             @default("Asia/Singapore")
+  createdAt   DateTime           @default(now())
+  lessons     CourseLesson[]
+  memberships CourseMembership[]
+}
+
+model CourseMembership {
+  id       Int          @id @default(autoincrement())
+  cohort   CourseCohort @relation(fields: [cohortId], references: [id], onDelete: Cascade)
+  cohortId Int
+  user     User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId   Int
+  role     CourseRole
+
+  @@unique([cohortId, userId, role])
+  @@index([userId])
+}
+
+model CourseLesson {
+  id                Int                      @id @default(autoincrement())
+  cohort            CourseCohort             @relation(fields: [cohortId], references: [id], onDelete: Cascade)
+  cohortId          Int
+  phase             CoursePhase
+  // Lesson index within the phase, e.g. Basic Day 1-5, Advanced 1-8.
+  position          Int
+  title             String
+  // Duration in minutes, mirrors EventType.length.
+  length            Int
+  modePolicy        LessonModePolicy         @default(EITHER)
+  // Restrict (Prisma default for required relations): deleting a user who
+  // instructs lessons fails at the database. Account deletion must first
+  // archive or reassign their cohorts; the app surfaces that as an
+  // actionable message, never an unhandled FK error.
+  instructor        User                     @relation("lesson_instructor", fields: [instructorId], references: [id])
+  instructorId      Int
+  schedule          LessonSchedule?
+  availabilities    LessonAvailability[]
+  attendanceChoices LessonAttendanceChoice[]
+  // Created when the schedule locks; carries attendees, location and
+  // notifications through the standard booking pipeline.
+  // @unique: one Booking backs exactly one locked lesson. Sharing a Booking
+  // across lessons would break reschedule/cancel semantics and stable
+  // calendar identity.
+  booking           Booking?                 @relation("lesson_booking", fields: [bookingId], references: [id])
+  bookingId         Int?                     @unique
+
+  @@unique([cohortId, phase, position])
+  @@index([instructorId])
+}
+
+model LessonAvailability {
+  id        Int          @id @default(autoincrement())
+  lesson    CourseLesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  lessonId  Int
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    Int
+  date      DateTime     @db.Date
+  // Optional time window within the date; null means the whole day.
+  startTime DateTime?    @db.Time
+  endTime   DateTime?    @db.Time
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  // Multiple rows per (lesson, user, date) are allowed so a participant
+  // can mark e.g. a morning and an evening window on the same date.
+  // Postgres treats NULLs as distinct in unique indexes, so the app layer
+  // keeps at most one whole-day row per (lesson, user, date) and treats it
+  // as exclusive with timed windows.
+  @@unique([lessonId, userId, date, startTime])
+  @@index([lessonId, date])
+}
+
+model LessonSchedule {
+  id              Int                 @id @default(autoincrement())
+  lesson          CourseLesson        @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  lessonId        Int                 @unique
+  state           LessonScheduleState @default(COLLECTING)
+  lockedDate      DateTime?           @db.Date
+  lockedStartTime DateTime?           @db.Time
+  lockedEndTime   DateTime?           @db.Time
+  lockedBy        User?               @relation("schedule_locked_by", fields: [lockedByUserId], references: [id])
+  lockedByUserId  Int?
+  lockedAt        DateTime?
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+}
+
+model LessonAttendanceChoice {
+  id       Int                  @id @default(autoincrement())
+  lesson   CourseLesson         @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  lessonId Int
+  user     User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId   Int
+  mode     LessonAttendanceMode
+
+  @@unique([lessonId, userId])
 }
