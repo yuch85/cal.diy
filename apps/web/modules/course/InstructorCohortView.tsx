@@ -34,6 +34,7 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
   const requestReschedule = trpc.viewer.course.rounds.requestReschedule.useMutation();
   const setAssignmentStatus = trpc.viewer.course.lessons.setAssignmentStatus.useMutation();
   const createLesson = trpc.viewer.course.lessons.create.useMutation();
+  const updateLesson = trpc.viewer.course.lessons.update.useMutation();
 
   const [offeredDraft, setOfferedDraft] = useState<Partial<Record<Phase, string>>>({});
   const [proposed, setProposed] = useState<ProposedSet | null>(null);
@@ -49,6 +50,7 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
   const [evAfter, setEvAfter] = useState("");
   const [evMode, setEvMode] = useState<"EITHER" | "PHYSICAL_ONLY" | "ONLINE_ONLY">("EITHER");
   const [evAudience, setEvAudience] = useState(false);
+  const [lessonEdit, setLessonEdit] = useState<{ id: number; title: string; length: string } | null>(null);
   const [editing, setEditing] = useState<{ id: number; name: string; email: string } | null>(null);
 
   if (dashboard.isPending) {
@@ -123,6 +125,20 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
     setMessage(null);
     try {
       await setAssignmentStatus.mutateAsync({ lessonId, status });
+      await dashboard.refetch();
+    } catch (e) {
+      fail(e);
+    }
+  };
+
+  const saveLesson = async () => {
+    if (!lessonEdit) return;
+    setMessage(null);
+    const length = Number(lessonEdit.length);
+    if (!lessonEdit.title.trim() || !Number.isInteger(length)) return;
+    try {
+      await updateLesson.mutateAsync({ lessonId: lessonEdit.id, title: lessonEdit.title.trim(), length });
+      setLessonEdit(null);
       await dashboard.refetch();
     } catch (e) {
       fail(e);
@@ -324,6 +340,71 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
               </>
             </div>
           )}
+        </section>
+
+        <section className={styles.section}>
+          <h2 className={styles.sectionTitle}>Course lessons</h2>
+          <hr className={styles.hairline} />
+          <p className={styles.muted}>
+            Every lesson and event in teaching order, with its length. The scheduler uses this list to work out how
+            many sessions are needed and how long each one is. A scheduled or delivered session cannot be edited here
+            yet: cancel its date and re-propose first.
+          </p>
+          {[...d.scheduled, ...d.unscheduled]
+            .sort((a, b) => a.phase.localeCompare(b.phase) || a.sequence - b.sequence || a.lessonId - b.lessonId)
+            .map((l) => (
+              <div className={styles.sessionRow} key={`cl-${l.lessonId}`}>
+                {lessonEdit?.id === l.lessonId ? (
+                  <span className={styles.actions}>
+                    <input
+                      className={styles.linkInput}
+                      aria-label="Title"
+                      value={lessonEdit.title}
+                      onChange={(e) => setLessonEdit({ ...lessonEdit, title: e.target.value })}
+                    />
+                    <input
+                      className={styles.linkInput}
+                      aria-label="Length in minutes"
+                      inputMode="numeric"
+                      value={lessonEdit.length}
+                      onChange={(e) => setLessonEdit({ ...lessonEdit, length: e.target.value })}
+                    />
+                    <button className={styles.primary} disabled={updateLesson.isPending} onClick={saveLesson}>
+                      Save
+                    </button>
+                    <button className={styles.ghost} onClick={() => setLessonEdit(null)}>
+                      Cancel
+                    </button>
+                  </span>
+                ) : (
+                  <>
+                    <span>
+                      {l.kind === "EVENT" ? l.title : `${PHASE_LABEL[l.phase]} ${l.position}. ${l.title}`}
+                      {" - "}
+                      {l.length} min
+                    </span>
+                    <span className={styles.actions}>
+                      <span className={styles.tag}>
+                        {l.state === "UNSCHEDULED"
+                          ? "Not scheduled"
+                          : l.state === "SCHEDULED"
+                            ? "Scheduled"
+                            : l.state === "HELD"
+                              ? "Held"
+                              : "Cancelled"}
+                      </span>
+                      {(l.state === "UNSCHEDULED" || l.state === "CANCELLED") && (
+                        <button
+                          className={styles.ghost}
+                          onClick={() => setLessonEdit({ id: l.lessonId, title: l.title, length: String(l.length) })}>
+                          Edit
+                        </button>
+                      )}
+                    </span>
+                  </>
+                )}
+              </div>
+            ))}
         </section>
 
         {phases.map((phase) => {
