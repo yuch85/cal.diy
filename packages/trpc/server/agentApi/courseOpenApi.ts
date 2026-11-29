@@ -25,7 +25,7 @@ export function listCourseProcedures(): { path: string; type: "query" | "mutatio
     });
 }
 
-const resultEnvelope = {
+export const resultEnvelope = {
   type: "object",
   properties: {
     result: {
