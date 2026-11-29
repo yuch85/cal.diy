@@ -7,26 +7,14 @@ const respondMutate = vi.fn();
 const setEmailMutate = vi.fn();
 const confirmEmailMutate = vi.fn();
 
-vi.mock("app/_trpc/trpc", () => ({
-  trpc: {
-    public: {
-      course: {
-        dashboard: { useQuery: (...args: unknown[]) => useQuery(...args) },
-        setAvailability: {
-          useMutation: () => ({ mutateAsync: setAvailabilityMutate, isPending: false, error: null }),
-        },
-        respondToProposal: {
-          useMutation: () => ({ mutateAsync: respondMutate, isPending: false, error: null }),
-        },
-        setEmail: {
-          useMutation: () => ({ mutateAsync: setEmailMutate, isPending: false, error: null }),
-        },
-        confirmEmail: {
-          useMutation: () => ({ mutateAsync: confirmEmailMutate, isPending: false, error: null }),
-        },
-      },
-    },
-  },
+vi.mock("./participantApi", () => ({
+  useParticipantApi: () => ({
+    dashboard: useQuery(),
+    setAvailability: { mutateAsync: setAvailabilityMutate, isPending: false, error: null },
+    respondToProposal: { mutateAsync: respondMutate, isPending: false, error: null },
+    setEmail: { mutateAsync: setEmailMutate, isPending: false, error: null },
+    confirmEmail: { mutateAsync: confirmEmailMutate, isPending: false, error: null },
+  }),
 }));
 
 import ParticipantJoinView from "./ParticipantJoinView";
@@ -101,7 +89,6 @@ describe("mount + interaction proof", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save availability" }));
     await waitFor(() =>
       expect(setAvailabilityMutate).toHaveBeenCalledWith({
-        token: "tok",
         phase: "BASIC",
         marks: expect.arrayContaining([
           { date: "2027-01-05", slot: "AM" },
@@ -177,7 +164,6 @@ describe("ParticipantJoinView", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save availability" }));
     await waitFor(() => expect(setAvailabilityMutate).toHaveBeenCalled());
     expect(setAvailabilityMutate).toHaveBeenCalledWith({
-      token: "tok",
       phase: "BASIC",
       marks: expect.arrayContaining([
         { date: "2027-01-05", slot: "AM" },
@@ -190,7 +176,7 @@ describe("ParticipantJoinView", () => {
     useQuery.mockReturnValue({ isPending: false, data: dashboardData, error: null, refetch: vi.fn() });
     render(<ParticipantJoinView token="tok" />);
     fireEvent.click(screen.getByRole("button", { name: "Works for me" }));
-    await waitFor(() => expect(respondMutate).toHaveBeenCalledWith({ token: "tok", proposalId: 5, available: true }));
+    await waitFor(() => expect(respondMutate).toHaveBeenCalledWith({ proposalId: 5, available: true }));
   });
 
   it("saves the participant's own email from the details card", async () => {
@@ -200,7 +186,7 @@ describe("ParticipantJoinView", () => {
     fireEvent.change(input, { target: { value: "alice@example.com" } });
     fireEvent.click(screen.getByRole("button", { name: "Save email" }));
     await waitFor(() =>
-      expect(setEmailMutate).toHaveBeenCalledWith({ token: "tok", email: "alice@example.com" })
+      expect(setEmailMutate).toHaveBeenCalledWith({ email: "alice@example.com" })
     );
     // No confirmation button while no address is saved.
     expect(screen.queryByRole("button", { name: "This address is correct" })).toBeNull();
@@ -214,7 +200,7 @@ describe("ParticipantJoinView", () => {
     useQuery.mockReturnValue({ isPending: false, data: unconfirmed, error: null, refetch: vi.fn() });
     const { unmount } = render(<ParticipantJoinView token="tok" />);
     fireEvent.click(screen.getByRole("button", { name: "This address is correct" }));
-    await waitFor(() => expect(confirmEmailMutate).toHaveBeenCalledWith({ token: "tok", email: "alice@example.com" }));
+    await waitFor(() => expect(confirmEmailMutate).toHaveBeenCalledWith({ email: "alice@example.com" }));
     unmount();
     const confirmed = {
       ...dashboardData,

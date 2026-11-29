@@ -6,11 +6,12 @@ import { readFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { createServer, request as httpRequest, type IncomingMessage, type Server } from "node:http";
 import { resolve } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { hashAPIKey } from "@calcom/features/api-keys-legacy/api-keys/lib/apiKeys";
 import prisma from "@calcom/prisma";
 
+import { callParticipant } from "../../../../apps/web/modules/course/participantApi";
 import route from "../../../../apps/web/pages/api/course-participant/[trpc]";
 import { hashParticipantToken } from "../routers/viewer/course/lib/tokens";
 
@@ -128,5 +129,30 @@ describe.skipIf(!run)("course participant route: shipped route + real DB", () =>
       q.end();
     });
     expect(r).toBe(404);
+  });
+
+  it("the portal's own client (participantApi) works against the shipped route: dashboard, then a 401 for a bad token", async () => {
+    // The shared vitest setup replaces global fetch, so route the portal
+    // client's fetch over a real socket to the shipped route.
+    vi.stubGlobal(
+      "fetch",
+      (u: string, init?: RequestInit) =>
+        new Promise<Response>((res, rej) => {
+          const r = httpRequest(base + u, { method: init?.method, headers: init?.headers as Record<string, string> }, (m) => {
+            let t = "";
+            m.on("data", (c) => (t += c));
+            m.on("end", () => res(new Response(t, { status: m.statusCode ?? 0 })));
+          });
+          r.on("error", rej);
+          r.end(init?.body as string);
+        })
+    );
+    try {
+      const d = await callParticipant<{ cohortName: string }>("dashboard", T("a"), {});
+      expect(d.cohortName).toBe(`${tag}C`);
+      await expect(callParticipant("dashboard", "garbage", {})).rejects.toMatchObject({ data: { httpStatus: 401 } });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
