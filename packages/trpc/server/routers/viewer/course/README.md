@@ -25,8 +25,8 @@ Know Your Callers" (28 Nov 2026 revision).
   (`CourseParticipantLink`, SHA-256 hashed at rest, expiring, revocable).
   The token flow resolves to the same durable `CourseMembership` record
   and shares the same handlers, so isolation rules are identical.
-  (Public by-token procedures land in a later slice; they will live under
-  the public viewer and call the same `lib/` handlers.)
+  Public by-token procedures live under `publicViewer.course` and call the
+  same `lib/` handlers (below).
 
 No procedure accepts another participant's identity as input; the caller's
 membership is always resolved from the session or token.
@@ -45,6 +45,17 @@ membership is always resolved from the session or token.
 | `availability.listForLesson` | instructor | participants never see each other's marks |
 | `links.issue` | instructor | raw token returned once; distribution is a separate, user-approved step |
 | `links.list` / `links.revoke` | instructor | |
+
+Public (bearer token, agent-usable):
+
+| Procedure | Auth | Notes |
+| --- | --- | --- |
+| `publicViewer.course.dashboard` | participant link token | same data/states as `cohorts.myDashboard` |
+| `publicViewer.course.setAvailability` | participant link token | same phase gate + revision semantics; cross-cohort lesson ids return NOT_FOUND |
+
+Unknown, revoked and expired tokens are rejected indistinguishably;
+`lastUsedAt` is recorded on each use. A token only ever reaches its own
+cohort's data.
 
 ## Dashboard states (`cohorts.myDashboard`)
 
