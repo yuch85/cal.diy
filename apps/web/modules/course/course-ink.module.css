@@ -156,6 +156,8 @@
 .sessionRow {
   overflow-wrap: anywhere;
   display: flex;
+  flex-wrap: wrap;
+  column-gap: 12px;
   justify-content: space-between;
   align-items: baseline;
   padding: 10px 0;
@@ -219,12 +221,20 @@
      so buttons never squeeze into narrow multi-line boxes. */
   .sessionRow > span,
   .sessionRow .actions {
+    min-width: 0;
+    max-width: 100%;
     flex-direction: column;
     align-items: flex-start;
     gap: 8px;
   }
   .sessionRow .actions {
     margin-top: 4px;
+  }
+  /* A tag may wrap rather than push its row past the page column. */
+  .sessionRow .tag {
+    white-space: normal;
+    max-width: 100%;
+    box-sizing: border-box;
   }
   .grid {
     font-size: 13px;
