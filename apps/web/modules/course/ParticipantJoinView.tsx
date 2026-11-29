@@ -2,8 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 
-import { trpc } from "app/_trpc/trpc";
-
+import { useParticipantApi } from "./participantApi";
 import styles from "./course-ink.module.css";
 
 type Phase = "BASIC" | "ADVANCED";
@@ -21,11 +20,7 @@ const markKey = (m: Mark) => `${m.date}#${m.slot}`;
 // phase-wide availability board. AM/PM marks are alternatives, never
 // consent to two sessions.
 export default function ParticipantJoinView({ token }: { token: string }) {
-  const dashboard = trpc.public.course.dashboard.useQuery({ token });
-  const setAvailability = trpc.public.course.setAvailability.useMutation();
-  const respondToProposal = trpc.public.course.respondToProposal.useMutation();
-  const setEmail = trpc.public.course.setEmail.useMutation();
-  const confirmEmail = trpc.public.course.confirmEmail.useMutation();
+  const { dashboard, setAvailability, respondToProposal, setEmail, confirmEmail } = useParticipantApi(token);
 
   const [marks, setMarks] = useState<Record<Phase, Set<string>>>({ BASIC: new Set(), ADVANCED: new Set() });
   const [saved, setSaved] = useState<string | null>(null);
@@ -89,20 +84,20 @@ export default function ParticipantJoinView({ token }: { token: string }) {
       const [date, slot] = k.split("#");
       return { date, slot: slot as Slot };
     });
-    await setAvailability.mutateAsync({ token, phase, marks: list });
+    await setAvailability.mutateAsync({ phase, marks: list });
     setSaved(phase);
     await dashboard.refetch();
   };
 
   const answerProposal = async (proposalId: number, available: boolean) => {
-    await respondToProposal.mutateAsync({ token, proposalId, available });
+    await respondToProposal.mutateAsync({ proposalId, available });
     await dashboard.refetch();
   };
 
   const saveEmail = async () => {
     setEmailMsg(null);
     try {
-      await setEmail.mutateAsync({ token, email: emailDraft.trim() });
+      await setEmail.mutateAsync({ email: emailDraft.trim() });
       setEmailMsg("Saved. Check the address, then confirm it below.");
       await dashboard.refetch();
     } catch {
@@ -118,7 +113,7 @@ export default function ParticipantJoinView({ token }: { token: string }) {
       // Confirm the exact address shown next to the button; if the
       // saved address changed since this page loaded the server
       // refuses, we reload, and the participant checks the new one.
-      await confirmEmail.mutateAsync({ token, email: shown });
+      await confirmEmail.mutateAsync({ email: shown });
       await dashboard.refetch();
     } catch (e) {
       await dashboard.refetch();
