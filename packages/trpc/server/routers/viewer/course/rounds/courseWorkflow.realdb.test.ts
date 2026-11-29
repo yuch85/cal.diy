@@ -20,6 +20,7 @@ import { setMineHandler } from "../availability/setMine.handler";
 import { createLessonHandler } from "../lessons/createLesson.handler";
 import { isWorkingDay } from "../lib/sgHolidays";
 import { issueLinksHandler } from "../links/issueLinks.handler";
+import { participantCalendarIcsHandler } from "../../../publicViewer/course/calendarIcs.handler";
 import { participantDashboardHandler } from "../../../publicViewer/course/dashboard.handler";
 import { participantSetAvailabilityHandler } from "../../../publicViewer/course/setAvailability.handler";
 import { confirmScheduleHandler, proposeScheduleHandler } from "./schedule.handler";
@@ -117,6 +118,16 @@ describe.skipIf(!run)("course workflow: real DB, real handlers, end to end", () 
     }
     // A bad token reads nothing.
     await expect(participantDashboardHandler({ input: { token: "not-a-token" } } as never)).rejects.toMatchObject({
+      code: "UNAUTHORIZED",
+    });
+
+    // 7. The calendar file: one VEVENT per scheduled lesson, no token, no emails.
+    const ics = await participantCalendarIcsHandler({ input: { token: students[0].token } } as never);
+    expect(ics.match(/BEGIN:VEVENT/g)).toHaveLength(2);
+    for (const date of dates) expect(ics).toContain(`DTSTART:${date.replace(/-/g, "")}T02`);
+    expect(ics).not.toContain(students[0].token);
+    expect(ics).not.toContain("example.test");
+    await expect(participantCalendarIcsHandler({ input: { token: "not-a-token" } } as never)).rejects.toMatchObject({
       code: "UNAUTHORIZED",
     });
   });

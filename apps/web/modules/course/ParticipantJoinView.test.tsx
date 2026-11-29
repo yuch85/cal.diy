@@ -211,4 +211,20 @@ describe("ParticipantJoinView", () => {
     expect(screen.getByText("Email confirmed")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "This address is correct" })).toBeNull();
   });
+
+  it("links to the calendar file only when sessions exist", () => {
+    useQuery.mockReturnValue({ isPending: false, data: dashboardData, error: null, refetch: vi.fn() });
+    const { unmount } = render(<ParticipantJoinView token="tok/1" />);
+    const link = screen.getByRole("link", { name: "Add to your calendar (.ics)" });
+    expect(link.getAttribute("href")).toBe("/course/join/tok%2F1/calendar.ics");
+    unmount();
+    useQuery.mockReturnValue({
+      isPending: false,
+      data: { ...dashboardData, scheduled: [] },
+      error: null,
+      refetch: vi.fn(),
+    });
+    render(<ParticipantJoinView token="tok" />);
+    expect(screen.queryByRole("link", { name: "Add to your calendar (.ics)" })).toBeNull();
+  });
 });
