@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { restoreIntervalMatchesLength } from "./setAssignmentStatus.handler";
 import { guardLessonEdit } from "./updateLesson.handler";
 import { ZUpdateLessonInputSchema } from "./updateLesson.schema";
 
@@ -25,5 +26,15 @@ describe("ZUpdateLessonInputSchema", () => {
     expect(ZUpdateLessonInputSchema.safeParse({ lessonId: 1 }).success).toBe(false);
     expect(ZUpdateLessonInputSchema.safeParse({ lessonId: 1, length: 4 }).success).toBe(false);
     expect(ZUpdateLessonInputSchema.safeParse({ lessonId: 1, length: 45 }).success).toBe(true);
+  });
+});
+
+describe("restoreIntervalMatchesLength", () => {
+  const at = (h: number, m = 0) => new Date(Date.UTC(1970, 0, 1, h, m));
+  it("allows restore when the stored interval still equals the length", () => {
+    expect(restoreIntervalMatchesLength({ startTime: at(9), endTime: at(10, 30) }, 90)).toBe(true);
+  });
+  it("refuses restore after the length was edited, so the old end is not revived", () => {
+    expect(restoreIntervalMatchesLength({ startTime: at(9), endTime: at(10, 30) }, 120)).toBe(false);
   });
 });
