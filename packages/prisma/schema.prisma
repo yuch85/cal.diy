@@ -508,6 +508,7 @@ model User {
   oAuthClients                   OAuthClient[]
   holidaySettings                UserHolidaySettings?
   courseMemberships              CourseMembership[]
+  coursePhaseOpenings            CoursePhaseOpening[]
   instructedLessons              CourseLesson[]                @relation("lesson_instructor")
   lockedLessonSchedules          LessonSchedule[]              @relation("schedule_locked_by")
 
@@ -2901,8 +2902,27 @@ model CourseCohort {
   // converts for display. v1 runs in Asia/Singapore.
   timezone    String             @default("Asia/Singapore")
   createdAt   DateTime           @default(now())
-  lessons     CourseLesson[]
-  memberships CourseMembership[]
+  lessons       CourseLesson[]
+  memberships   CourseMembership[]
+  phaseOpenings CoursePhaseOpening[]
+}
+
+// Opening a phase releases all of its sessions for availability collection
+// as one batch (YC, 29 Nov 2026: "Ok basic phase dates now available for
+// booking", confirmed independently for Advanced). Collection is
+// availability gathering, not unilateral booking: each session still locks
+// and reschedules individually per lesson. A phase with no opening row is
+// closed; opening is recorded once and is idempotent.
+model CoursePhaseOpening {
+  id         Int          @id @default(autoincrement())
+  cohort     CourseCohort @relation(fields: [cohortId], references: [id], onDelete: Cascade)
+  cohortId   Int
+  phase      CoursePhase
+  openedAt   DateTime     @default(now())
+  openedBy   User         @relation(fields: [openedById], references: [id])
+  openedById Int
+
+  @@unique([cohortId, phase])
 }
 
 model CourseMembership {

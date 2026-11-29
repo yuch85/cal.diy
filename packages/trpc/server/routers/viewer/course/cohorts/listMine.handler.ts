@@ -10,7 +10,7 @@ type ListMineOptions = {
 export const listMineCohortsHandler = async ({ ctx }: ListMineOptions) => {
   const memberships = await prisma.courseMembership.findMany({
     where: { userId: ctx.user.id },
-    include: { cohort: true },
+    include: { cohort: { include: { phaseOpenings: true } } },
     orderBy: { id: "desc" },
   });
   return memberships.map((m) => ({
@@ -18,5 +18,6 @@ export const listMineCohortsHandler = async ({ ctx }: ListMineOptions) => {
     name: m.cohort.name,
     timezone: m.cohort.timezone,
     role: m.role,
+    openPhases: m.cohort.phaseOpenings.map((o) => o.phase),
   }));
 };
