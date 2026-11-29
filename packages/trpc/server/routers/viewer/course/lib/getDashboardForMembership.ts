@@ -25,6 +25,7 @@ export type DashboardLesson = {
   phase: "BASIC" | "ADVANCED";
   position: number;
   title: string;
+  meetingUrl: string | null;
   state: DashboardLessonState;
   date: string | null;
   startTime: string | null;
@@ -188,6 +189,7 @@ export async function getDashboardForMembership(
     phase: l.phase,
     position: l.position,
     title: l.title,
+    meetingUrl: l.meetingUrl ?? null,
     state: l.assignment ? l.assignment.status : ("UNSCHEDULED" as const),
     date: isoDate(l.assignment?.date),
     startTime: isoTime(l.assignment?.startTime),

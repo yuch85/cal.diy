@@ -197,6 +197,11 @@ export default function ParticipantJoinView({ token }: { token: string }) {
               <span>
                 {l.date} {l.startTime}-{l.endTime}{" "}
                 {l.state === "SCHEDULED" && <span className={styles.tag}>Confirmed</span>}
+                {l.state === "SCHEDULED" && l.meetingUrl && (
+                  <a className={styles.tag} href={l.meetingUrl} target="_blank" rel="noopener noreferrer">
+                    Meeting link
+                  </a>
+                )}
                 {l.state === "HELD" && <span className={styles.tag}>Held</span>}
                 {l.state === "CANCELLED" && <span className={`${styles.tag} ${styles.tagCancelled}`}>Cancelled</span>}
               </span>

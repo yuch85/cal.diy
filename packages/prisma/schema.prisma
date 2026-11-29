@@ -3114,6 +3114,11 @@ model CourseLesson {
   // Duration in minutes, mirrors EventType.length.
   length            Int
   modePolicy        LessonModePolicy         @default(EITHER)
+  // Manual, opaque http(s) meeting link for this session, pasted by the
+  // instructor (or an agent). Lives on the lesson, not the assignment:
+  // reschedule rounds delete and recreate assignments, and the link
+  // must survive dates moving. Null = no link yet.
+  meetingUrl        String?
   // Restrict (Prisma default for required relations): deleting a user who
   // instructs lessons fails at the database. Account deletion must first
   // archive or reassign their cohorts; the app surfaces that as an

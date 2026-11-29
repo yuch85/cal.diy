@@ -27,6 +27,7 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
   const participants = trpc.viewer.course.cohorts.listParticipants.useQuery({ cohortId });
   const addParticipants = trpc.viewer.course.cohorts.addParticipants.useMutation();
   const updateParticipant = trpc.viewer.course.cohorts.updateParticipant.useMutation();
+  const setMeetingUrls = trpc.viewer.course.lessons.setMeetingUrls.useMutation();
   const setOfferedDates = trpc.viewer.course.cohorts.setOfferedDates.useMutation();
   const proposeSchedule = trpc.viewer.course.rounds.proposeSchedule.useMutation();
   const confirmSchedule = trpc.viewer.course.rounds.confirmSchedule.useMutation();
@@ -39,6 +40,8 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
   const [newName, setNewName] = useState("");
   const [newEmail, setNewEmail] = useState("");
   const [newRole, setNewRole] = useState<"STUDENT" | "OBSERVER">("STUDENT");
+  const [urlSel, setUrlSel] = useState<Set<number>>(new Set());
+  const [urlDraft, setUrlDraft] = useState("");
   const [editing, setEditing] = useState<{ id: number; name: string; email: string } | null>(null);
 
   if (dashboard.isPending) {
@@ -172,6 +175,26 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
     }
   };
 
+  const applyMeetingUrl = async (url: string | null) => {
+    if (urlSel.size === 0) return;
+    try {
+      await setMeetingUrls.mutateAsync({ cohortId, lessonIds: [...urlSel], meetingUrl: url });
+      setMessage(url ? "Meeting link set on the selected sessions." : "Meeting link cleared on the selected sessions.");
+      setUrlSel(new Set());
+      setUrlDraft("");
+      await dashboard.refetch();
+    } catch (e) {
+      const code = (e as { data?: { code?: string } })?.data?.code;
+      setMessage(
+        code === "BAD_REQUEST"
+          ? "That is not a valid link - use a full http(s) address with no username or password."
+          : e instanceof Error && e.message
+            ? `Could not save the link: ${e.message}`
+            : "Could not save the link - try again."
+      );
+    }
+  };
+
   return (
     <div className={styles.shell}>
       <div className={styles.inner}>
@@ -198,7 +221,26 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
           {d.scheduled.map((l) => (
             <div className={styles.sessionRow} key={l.lessonId}>
               <span>
+                <input
+                  type="checkbox"
+                  aria-label={`Select ${l.title}`}
+                  checked={urlSel.has(l.lessonId)}
+                  onChange={(e) => {
+                    const next = new Set(urlSel);
+                    if (e.target.checked) next.add(l.lessonId);
+                    else next.delete(l.lessonId);
+                    setUrlSel(next);
+                  }}
+                />{" "}
                 {PHASE_LABEL[l.phase]} {l.position}. {l.title}
+                {l.meetingUrl && (
+                  <>
+                    {" "}
+                    <a className={styles.tag} href={l.meetingUrl} target="_blank" rel="noopener noreferrer">
+                      Meeting link
+                    </a>
+                  </>
+                )}
               </span>
               <span className={styles.actions}>
                 <span>
@@ -226,6 +268,31 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
               </span>
             </div>
           ))}
+          {d.scheduled.length > 0 && (
+            <div className={styles.linkRow}>
+              <input
+                className={styles.linkInput}
+                type="url"
+                placeholder="https://meeting link for the ticked sessions"
+                value={urlDraft}
+                onChange={(e) => setUrlDraft(e.target.value)}
+              />
+              <>
+                <button
+                  className={styles.primary}
+                  disabled={setMeetingUrls.isPending || urlSel.size === 0 || urlDraft.trim().length === 0}
+                  onClick={() => applyMeetingUrl(urlDraft.trim())}>
+                  Set link
+                </button>
+                <button
+                  className={styles.ghost}
+                  disabled={setMeetingUrls.isPending || urlSel.size === 0}
+                  onClick={() => applyMeetingUrl(null)}>
+                  Clear link
+                </button>
+              </>
+            </div>
+          )}
         </section>
 
         {phases.map((phase) => {
@@ -242,7 +309,7 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
               </p>
               <textarea
                 rows={4}
-                style={{ width: "100%", font: "inherit", background: "var(--paper)", border: "1px solid rgba(10,10,11,0.4)" }}
+                style={{ width: "100%", boxSizing: "border-box", padding: "8px 12px", font: "inherit", background: "var(--paper)", border: "1px solid rgba(10,10,11,0.4)" }}
                 value={offeredDraft[phase] ?? (d.marking.provisional[phase] ? "" : offered.join("\n"))}
                 placeholder="2027-01-05&#10;2027-01-06"
                 onChange={(e) => setOfferedDraft((prev) => ({ ...prev, [phase]: e.target.value }))}

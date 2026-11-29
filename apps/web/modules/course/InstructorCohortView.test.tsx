@@ -6,6 +6,7 @@ const participantsQuery = vi.fn();
 const setOfferedMutate = vi.fn();
 const proposeMutate = vi.fn();
 const confirmMutate = vi.fn();
+const meetingUrlMutate = vi.fn();
 const statusMutate = vi.fn();
 const rescheduleMutate = vi.fn();
 const addParticipantsMutate = vi.fn();
@@ -29,6 +30,7 @@ vi.mock("app/_trpc/trpc", () => ({
         },
         lessons: {
           setAssignmentStatus: { useMutation: () => ({ mutateAsync: statusMutate, isPending: false }) },
+          setMeetingUrls: { useMutation: () => ({ mutateAsync: meetingUrlMutate, isPending: false }) },
         },
       },
     },
@@ -193,5 +195,51 @@ describe("InstructorCohortView", () => {
         participants: [{ displayName: "Carol", role: "STUDENT" }],
       })
     );
+  });
+
+  it("sets a meeting link on ONLY the ticked sessions", async () => {
+    meetingUrlMutate.mockResolvedValue({ updated: 1 });
+    render(<InstructorCohortView cohortId={1} />);
+    fireEvent.click(screen.getAllByRole("checkbox")[0]);
+    fireEvent.change(screen.getByPlaceholderText(/meeting link for the ticked sessions/), {
+      target: { value: "https://meet.example.com/abc" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Set link" }));
+    await waitFor(() =>
+      expect(meetingUrlMutate).toHaveBeenCalledWith({
+        cohortId: 1,
+        lessonIds: [10],
+        meetingUrl: "https://meet.example.com/abc",
+      })
+    );
+  });
+
+  it("Set link and Clear link stay disabled until a session is ticked", () => {
+    render(<InstructorCohortView cohortId={1} />);
+    expect((screen.getByRole("button", { name: "Clear link" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Set link" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("shows the server's real reason for a non-validation failure, not a catch-all URL message", async () => {
+    meetingUrlMutate.mockRejectedValue(Object.assign(new Error("Only instructors can do this"), { data: { code: "FORBIDDEN" } }));
+    render(<InstructorCohortView cohortId={1} />);
+    fireEvent.click(screen.getAllByRole("checkbox")[0]);
+    fireEvent.change(screen.getByPlaceholderText(/meeting link for the ticked sessions/), {
+      target: { value: "https://meet.example.com/abc" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Set link" }));
+    await waitFor(() => expect(screen.getByText(/Could not save the link: Only instructors can do this/)).toBeTruthy());
+    expect(screen.queryByText(/not a valid link/)).toBeNull();
+  });
+
+  it("says the link is invalid only for a validation failure", async () => {
+    meetingUrlMutate.mockRejectedValue(Object.assign(new Error("bad"), { data: { code: "BAD_REQUEST" } }));
+    render(<InstructorCohortView cohortId={1} />);
+    fireEvent.click(screen.getAllByRole("checkbox")[0]);
+    fireEvent.change(screen.getByPlaceholderText(/meeting link for the ticked sessions/), {
+      target: { value: "https://meet.example.com/abc" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Set link" }));
+    await waitFor(() => expect(screen.getByText(/not a valid link/)).toBeTruthy());
   });
 });
