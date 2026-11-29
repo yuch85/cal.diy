@@ -103,6 +103,12 @@ export async function dispatchPendingNotices(
   return { sent, failed, skipped };
 }
 
+// Minimum staleness the reaper accepts: a live dispatch may be slow, and
+// sweeping a row whose send is actually in flight, then re-arming it,
+// would duplicate the notice. The age is a floor in code, not a
+// convention; choose operational ages well above it.
+export const MIN_STALE_SENDING_MINUTES = 30;
+
 // Crash recovery: a dispatcher that died between claim and settle leaves
 // rows in SENDING. They are NOT retried (a post-send crash means the
 // notice may already be delivered; YC's anti-duplicate rule forbids a
@@ -116,7 +122,8 @@ export async function requeueStaleSending(
   db: DispatchDb,
   opts: { olderThanMinutes: number; now?: Date }
 ): Promise<{ id: number; membershipId: number; participantLinkId: number | null }[]> {
-  const cutoff = new Date((opts.now ?? new Date()).getTime() - opts.olderThanMinutes * 60_000);
+  const minutes = Math.max(opts.olderThanMinutes, MIN_STALE_SENDING_MINUTES);
+  const cutoff = new Date((opts.now ?? new Date()).getTime() - minutes * 60_000);
   const stale = await db.courseOutboxNotice.findMany({
     where: { status: "SENDING", claimedAt: { lt: cutoff } },
     select: { id: true, membershipId: true, participantLinkId: true },

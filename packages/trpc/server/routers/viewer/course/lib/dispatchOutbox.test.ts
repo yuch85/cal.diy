@@ -104,6 +104,14 @@ describe("dispatchPendingNotices", () => {
 });
 
 describe("requeueStaleSending", () => {
+  it("clamps the age to the MIN_STALE_SENDING_MINUTES floor", async () => {
+    const { requeueStaleSending, MIN_STALE_SENDING_MINUTES } = await import("./dispatchOutbox");
+    const db = { courseOutboxNotice: { findMany: vi.fn(async () => []), updateMany: vi.fn() } };
+    await requeueStaleSending(db as never, { olderThanMinutes: 1, now: new Date("2027-01-10T12:00:00Z") });
+    const arg = (db.courseOutboxNotice.findMany.mock.calls[0][0] as { where: { claimedAt: { lt: Date } } }).where;
+    expect(arg.claimedAt.lt).toEqual(new Date(new Date("2027-01-10T12:00:00Z").getTime() - MIN_STALE_SENDING_MINUTES * 60_000));
+  });
+
   it("sweeps stale SENDING rows to FAILED via CAS and returns them for reconciliation; never resends", async () => {
     const { requeueStaleSending } = await import("./dispatchOutbox");
     const updateMany = vi.fn(async () => ({ count: 1 }));
