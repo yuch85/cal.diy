@@ -43,7 +43,7 @@ describe.skipIf(!run)("readCourseFinalSummary (real DB)", () => {
     await prisma.courseCohort.deleteMany({ where: { id: { in: [ids.a, ids.b] } } });
     await prisma.user.deleteMany({ where: { email: `${tag}@example.test` } });
     await prisma.$disconnect();
-  });
+  }, 60_000);
 
   it("is null while any lesson of the cohort is unscheduled, and a cohort with only one phase's lessons is never final", async () => {
     expect(await readCourseFinalSummary(prisma as never, ids.a)).toBeNull();

@@ -71,7 +71,7 @@ describe.skipIf(!run)("confirm notice: whole-course state (real DB, real handler
     await prisma.courseCohort.deleteMany({ where: { id: { in: cohortIds } } });
     await prisma.user.deleteMany({ where: { email: { startsWith: `${tag}-` } } });
     await prisma.$disconnect();
-  });
+  }, 60_000);
 
   it("BASIC confirm with ADVANCED lessons unscheduled stays a phase summary; the last confirm carries the whole course in ONE row per emailed recipient", async () => {
     const X = await mkCohort("x", ["BASIC", "ADVANCED"]);
