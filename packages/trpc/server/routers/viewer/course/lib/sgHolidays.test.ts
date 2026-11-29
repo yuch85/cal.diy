@@ -52,6 +52,8 @@ describe("sgHolidays", () => {
     // 3 Jan 2028 is a Monday: would pass as a working day if unguarded.
     expect(isWorkingDay("2028-01-03")).toBe(false);
     expect(workingDayProblem("2028-01-03")).toMatch(/has not been updated past 2027/);
+    expect(workingDayProblem("2025-12-31")).toMatch(/before the Singapore public-holiday list begins/);
+    expect(workingDayProblem("2025-12-31")).not.toMatch(/past 2027/);
     expect(workingDayProblem("2027-12-31")).toBeNull(); // Friday, covered, not a holiday
     expect(workingDayProblem("2027-12-25")).toMatch(/not a working day/);
   });
