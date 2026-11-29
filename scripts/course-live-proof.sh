@@ -18,6 +18,16 @@ mkdir -p "$WORKDIR"
 PORT="${PORT:-54329}"
 export DATABASE_URL="postgresql://verify:verify@localhost:${PORT}/caldiy"
 export DATABASE_DIRECT_URL="$DATABASE_URL"
+if [ -n "${EXPECTED_PIN:-}" ]; then
+  ACTUAL_PIN="$(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null || echo unknown)"
+  if [ "$ACTUAL_PIN" != "$EXPECTED_PIN" ]; then
+    echo "FATAL: pin mismatch - EXPECTED_PIN=$EXPECTED_PIN but COURSE_SRC checkout is $ACTUAL_PIN" >&2
+    exit 1
+  fi
+  echo "== pin verified: $ACTUAL_PIN"
+else
+  echo "WARN: EXPECTED_PIN not set; running against $(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null || echo unknown) unverified" >&2
+fi
 echo "== workdir: $WORKDIR"
 cd "$WORKDIR"
 [ -f package.json ] || npm init -y >/dev/null
@@ -44,6 +54,7 @@ import EmbeddedPostgres from "embedded-postgres";
 const pg = new EmbeddedPostgres({ databaseDir: process.argv[2], user: "verify", password: "verify", port: Number(process.argv[3]), persistent: true });
 await pg.initialise(); await pg.start();
 try { const c = pg.getPgClient(); await c.connect(); await c.query("CREATE DATABASE caldiy"); await c.end(); } catch {}
+{ const c = pg.getPgClient("caldiy"); await c.connect(); await c.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;"); await c.end(); } // fresh schema every run: stale-DB / wrong-pin runs fail loudly
 JS
 node boot.mjs "$WORKDIR/pgdata" "$PORT"
 cleanup() { "$WORKDIR/node_modules/@embedded-postgres/linux-x64/native/bin/pg_ctl" -D "$WORKDIR/pgdata" -w stop >/dev/null 2>&1 || true; }
