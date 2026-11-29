@@ -13,6 +13,7 @@ export type CourseDb = Pick<
   | "phaseSchedulingRound"
   | "phaseTimeProposal"
   | "phaseTimeProposalResponse"
+  | "phaseOfferedDate"
 >;
 
 import { getOrCreateRound } from "./auth";
@@ -161,6 +162,18 @@ export async function computeCommonPool(
   db: CourseDb = prisma
 ): Promise<PoolEntry[]> {
   const round = await getOrCreateRound(cohortId, phase, db);
+  // The instructor-defined offered set bounds EVERY pool source when it
+  // is defined (review finding, 29 Nov 2026): mark-derived common slots,
+  // stale marks written before the set changed, and accepted custom-time
+  // proposals on dates no longer offered all drop out here, so the
+  // solver, the override path and the confirm-time recompute all see
+  // the same bounded universe. Undefined set = no bound (provisional
+  // window is a display default only, never a solver constraint).
+  const offeredRows = await db.phaseOfferedDate.findMany({
+    where: { cohortId, phase },
+    select: { date: true },
+  });
+  const offered = offeredRows.length > 0 ? new Set(offeredRows.map((o) => o.date.toISOString().slice(0, 10))) : null;
   const compulsory = await db.courseMembership.findMany({
     where: { cohortId, role: { in: ["STUDENT", "INSTRUCTOR"] } },
     select: { id: true },
@@ -182,6 +195,7 @@ export async function computeCommonPool(
     const first = byMembership.get(compulsory[0].id) ?? new Set<string>();
     for (const k of [...first].filter((k) => compulsory.every((c) => byMembership.get(c.id)?.has(k)))) {
       const [date, slot] = k.split("#") as [string, AvailabilitySlot];
+      if (offered && !offered.has(date)) continue;
       entries.push({ date, slot, ...SLOT_MINUTES[slot] });
     }
   }
@@ -191,6 +205,7 @@ export async function computeCommonPool(
     select: { id: true, date: true, startTime: true, endTime: true },
   });
   for (const p of proposals) {
+    if (offered && !offered.has(p.date.toISOString().slice(0, 10))) continue;
     entries.push({
       date: p.date.toISOString().slice(0, 10),
       slot: null,

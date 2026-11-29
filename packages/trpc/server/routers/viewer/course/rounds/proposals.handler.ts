@@ -58,6 +58,24 @@ export const proposeTimeHandler = async ({ ctx, input }: Ctx & { input: TPropose
       message: `The proposed session must start in the future (cohort timezone ${now.timezone})`,
     });
   }
+  // Working days only, and within the instructor-defined offered set
+  // when one exists (review findings, 29 Nov 2026: weekend and
+  // never-offered dates were proposable; once accepted they joined the
+  // common pool regardless of the set).
+  const dow = new Date(`${input.date}T00:00:00Z`).getUTCDay();
+  if (dow === 0 || dow === 6) {
+    throw new TRPCError({ code: "BAD_REQUEST", message: `${input.date} is not a working day` });
+  }
+  const offeredRows = await prisma.phaseOfferedDate.findMany({
+    where: { cohortId: input.cohortId, phase: input.phase },
+    select: { date: true },
+  });
+  if (offeredRows.length > 0 && !offeredRows.some((o) => o.date.toISOString().slice(0, 10) === input.date)) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: `${input.date} is not in the instructor's offered dates for this phase`,
+    });
+  }
   const round = await prisma.phaseSchedulingRound.findUnique({
     where: { cohortId_phase: { cohortId: input.cohortId, phase: input.phase } },
   });
