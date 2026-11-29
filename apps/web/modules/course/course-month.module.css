@@ -10,5 +10,5 @@
 @media (max-width: 380px) {
   .cal { gap: 2px; }
   .day { padding: 1px; }
-  .slotBtn { font-size: 10px; min-height: 44px; padding: 0; }
+  .slotBtn { padding: 0; }
 }
