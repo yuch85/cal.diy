@@ -25,7 +25,7 @@ export const participantSetEmailHandler = async ({ input }: { input: TParticipan
   if (clash) {
     throw new TRPCError({
       code: "CONFLICT",
-      message: "This email is already used by another participant in this cohort",
+      message: "This address cannot be used here. Check it with your instructor.",
     });
   }
   const changed = email !== link.membership.email;
