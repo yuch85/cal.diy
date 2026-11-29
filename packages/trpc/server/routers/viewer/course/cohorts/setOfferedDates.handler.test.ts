@@ -86,6 +86,17 @@ describe("setOfferedDates", () => {
     expect(prismaMock.phaseOfferedDate.createMany).not.toHaveBeenCalled();
   });
 
+  it("rejects a date past the holiday list (2028) with an explicit message, writes nothing", async () => {
+    const { setOfferedDatesHandler } = await import("./setOfferedDates.handler");
+    prismaMock.courseMembership.findFirst.mockResolvedValue(instructor);
+    prismaMock.courseCohort.findUnique.mockResolvedValue({ id: 1, timezone: "Asia/Singapore" });
+    prismaMock.phaseSchedulingRound.upsert.mockResolvedValue({ id: 3, revision: 1, state: "COLLECTING" });
+    await expect(
+      setOfferedDatesHandler({ ctx, input: { cohortId: 1, phase: "BASIC", dates: ["2028-01-03"] } }) // a Monday
+    ).rejects.toMatchObject({ code: "BAD_REQUEST", message: expect.stringContaining("has not been updated past 2027") });
+    expect(prismaMock.phaseOfferedDate.createMany).not.toHaveBeenCalled();
+  });
+
   it("locks the offered set once the round is CONFIRMED (CAS conflict)", async () => {
     const { setOfferedDatesHandler } = await import("./setOfferedDates.handler");
     prismaMock.courseMembership.findFirst.mockResolvedValue(instructor);

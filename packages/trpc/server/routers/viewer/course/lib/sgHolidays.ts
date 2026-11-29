@@ -50,14 +50,42 @@ export const SG_PUBLIC_HOLIDAYS: readonly string[] = [
 
 const HOLIDAY_SET = new Set(SG_PUBLIC_HOLIDAYS);
 
+// Years the list above is complete for (ADR-12). A date outside them is
+// UNKNOWN, not a working day: it must never pass quietly. Extend only
+// from the MOM gazette for the new year, then bump LAST_COVERED_YEAR.
+export const FIRST_COVERED_YEAR = 2026;
+export const LAST_COVERED_YEAR = 2027;
+export const HOLIDAY_COVERAGE_END = `${LAST_COVERED_YEAR}-12-31`;
+
+export function isHolidayListCovered(date: string): boolean {
+  const year = Number(date.slice(0, 4));
+  return year >= FIRST_COVERED_YEAR && year <= LAST_COVERED_YEAR;
+}
+
 // YYYY-MM-DD wall-clock in the cohort timezone, matching the rest of the
 // course models' date handling.
 export function isSingaporePublicHoliday(date: string): boolean {
   return HOLIDAY_SET.has(date);
 }
 
+// Fails closed: a date the holiday list does not cover is not treated as
+// a working day, so pools and windows exclude it instead of guessing.
 export function isWorkingDay(date: string): boolean {
+  if (!isHolidayListCovered(date)) return false;
   const day = new Date(`${date}T00:00:00Z`).getUTCDay();
   if (day === 0 || day === 6) return false;
   return !HOLIDAY_SET.has(date);
+}
+
+// The reason a date cannot be used, or null when it can. Validators show
+// this text; an uncovered year gets its own explicit message instead of
+// the misleading "not a working day".
+export function workingDayProblem(date: string): string | null {
+  if (!isHolidayListCovered(date)) {
+    return `${date} is outside the Singapore public-holiday list (covered ${FIRST_COVERED_YEAR}-${LAST_COVERED_YEAR}); the list has not been updated past ${LAST_COVERED_YEAR}`;
+  }
+  if (!isWorkingDay(date)) {
+    return `${date} is not a working day (Mon-Fri except Singapore public holidays)`;
+  }
+  return null;
 }

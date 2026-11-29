@@ -3,7 +3,7 @@ import { TRPCError } from "@trpc/server";
 import { prisma } from "@calcom/prisma";
 
 import { nowInCohort } from "./cohortTime";
-import { isWorkingDay } from "./sgHolidays";
+import { HOLIDAY_COVERAGE_END, isHolidayListCovered, isWorkingDay } from "./sgHolidays";
 
 export type DashboardLessonState =
   // Assigned a confirmed date+time. Only this state is "confirmed";
@@ -84,6 +84,9 @@ export type MarkingBoard = {
   // still accepts working-day future marks.
   datesByPhase: Record<"BASIC" | "ADVANCED", string[]>;
   provisional: Record<"BASIC" | "ADVANCED", boolean>;
+  // Set when the provisional window was cut because the public-holiday
+  // list ends (ADR-12): the window never guesses past that date.
+  holidayListEndsAt?: string;
   // This membership's marks at each phase's CURRENT round revision
   // (older revisions are audit-only after a reschedule).
   myMarks: Record<"BASIC" | "ADVANCED", { date: string; slot: "AM" | "PM" }[]>;
@@ -216,11 +219,16 @@ export async function getDashboardForMembership(
   // falls back to the provisional rolling weekday window on its own.
   const { date: today } = await nowInCohort(cohortId);
   const windowDates: string[] = [];
+  let holidayListEndsAt: string | undefined;
   {
     const start = new Date(`${today}T00:00:00Z`);
     for (let i = 0; windowDates.length < MARKING_WINDOW_MAX_DATES && i < MARKING_WINDOW_WEEKS * 7; i++) {
       const d = new Date(start.getTime() + i * 86400000);
       const iso = d.toISOString().slice(0, 10);
+      if (!isHolidayListCovered(iso)) {
+        holidayListEndsAt = HOLIDAY_COVERAGE_END;
+        break;
+      }
       if (!isWorkingDay(iso)) continue;
       windowDates.push(iso);
     }
@@ -260,7 +268,7 @@ export async function getDashboardForMembership(
       emailConfirmed: membership.emailConfirmedAt !== null,
       role: membership.role,
     },
-    marking: { datesByPhase, provisional, myMarks },
+    marking: { datesByPhase, provisional, myMarks, ...(holidayListEndsAt ? { holidayListEndsAt } : {}) },
     attention,
     scheduled,
     unscheduled: lessons.filter((l) => l.state === "UNSCHEDULED"),
