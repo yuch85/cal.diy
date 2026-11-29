@@ -14,9 +14,11 @@ export type CourseDb = Pick<
   | "phaseTimeProposal"
   | "phaseTimeProposalResponse"
   | "phaseOfferedDate"
+  | "courseCohort"
 >;
 
 import { getOrCreateRound } from "./auth";
+import { nowInCohort } from "./cohortTime";
 
 export type PoolEntry = {
   // YYYY-MM-DD, wall-clock in the cohort timezone.
@@ -174,6 +176,18 @@ export async function computeCommonPool(
     select: { date: true },
   });
   const offered = offeredRows.length > 0 ? new Set(offeredRows.map((o) => o.date.toISOString().slice(0, 10))) : null;
+  // With no defined set the pool is unbounded by the set, but not
+  // unbounded in time: weekend/past entries written before the
+  // write-time gates existed can still sit in the DB, so the pool
+  // applies the same weekday + not-past floor (cohort timezone) the
+  // gates enforce. A defined set already satisfies the floor (its
+  // dates are validated at write).
+  const { date: cohortToday } = await nowInCohort(cohortId, db);
+  const floorOk = (date: string): boolean => {
+    if (date < cohortToday) return false;
+    const dow = new Date(`${date}T00:00:00Z`).getUTCDay();
+    return dow !== 0 && dow !== 6;
+  };
   const compulsory = await db.courseMembership.findMany({
     where: { cohortId, role: { in: ["STUDENT", "INSTRUCTOR"] } },
     select: { id: true },
@@ -195,7 +209,7 @@ export async function computeCommonPool(
     const first = byMembership.get(compulsory[0].id) ?? new Set<string>();
     for (const k of [...first].filter((k) => compulsory.every((c) => byMembership.get(c.id)?.has(k)))) {
       const [date, slot] = k.split("#") as [string, AvailabilitySlot];
-      if (offered && !offered.has(date)) continue;
+      if (offered ? !offered.has(date) : !floorOk(date)) continue;
       entries.push({ date, slot, ...SLOT_MINUTES[slot] });
     }
   }
@@ -205,9 +219,10 @@ export async function computeCommonPool(
     select: { id: true, date: true, startTime: true, endTime: true },
   });
   for (const p of proposals) {
-    if (offered && !offered.has(p.date.toISOString().slice(0, 10))) continue;
+    const pDate = p.date.toISOString().slice(0, 10);
+    if (offered ? !offered.has(pDate) : !floorOk(pDate)) continue;
     entries.push({
-      date: p.date.toISOString().slice(0, 10),
+      date: pDate,
       slot: null,
       startMin: p.startTime.getUTCHours() * 60 + p.startTime.getUTCMinutes(),
       endMin: p.endTime.getUTCHours() * 60 + p.endTime.getUTCMinutes(),

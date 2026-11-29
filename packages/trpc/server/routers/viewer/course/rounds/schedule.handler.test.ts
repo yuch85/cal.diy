@@ -93,6 +93,25 @@ describe("schedule handlers", () => {
     expect(ok.proposal).toHaveLength(2);
   });
 
+  it("weekend and past marks never enter the pool even with no offered set (review standing note)", async () => {
+    const { proposeScheduleHandler } = await import("./schedule.handler");
+    baseFixtures();
+    // Pre-gate writes could leave weekend/past marks in the DB. With no
+    // defined set the pool still applies the weekday + not-past floor,
+    // so the two lessons land on the two valid dates, not the stale ones.
+    prismaMock.phaseAvailability.findMany.mockResolvedValue([
+      { membershipId: 1, date: new Date("2020-01-06T00:00:00Z"), slot: "AM" }, // past
+      { membershipId: 1, date: new Date("2027-01-09T00:00:00Z"), slot: "AM" }, // Saturday
+      { membershipId: 1, date: new Date("2027-01-05T00:00:00Z"), slot: "AM" },
+      { membershipId: 1, date: new Date("2027-01-06T00:00:00Z"), slot: "AM" },
+    ]);
+    prismaMock.phaseSchedulingRound.findUnique.mockResolvedValue({ id: 3, revision: 1, state: "COLLECTING" });
+    prismaMock.phaseSchedulingRound.updateMany.mockResolvedValue({ count: 1 });
+    const r = await proposeScheduleHandler({ ctx, input: { cohortId: 1, phase: "BASIC" } });
+    expect(r.proposal).toHaveLength(2);
+    expect(JSON.stringify(r.proposal)).not.toMatch(/2020|2027-01-09/);
+  });
+
   it("accepted custom-time proposal on a non-offered date drops out of the pool (review BLOCK)", async () => {
     const { proposeScheduleHandler } = await import("./schedule.handler");
     baseFixtures();
