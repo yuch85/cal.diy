@@ -37,6 +37,8 @@ describe("requestRescheduleHandler", () => {
     prismaMock.courseMembership.findFirst.mockResolvedValue(student);
     prismaMock.phaseSchedulingRound.findUnique.mockResolvedValue({ id: 3, state: "CONFIRMED", revision: 1 });
     prismaMock.phaseSchedulingRound.updateMany.mockResolvedValue({ count: 1 });
+    // The bump now also reads cohort members for the ROUND_OPEN outbox rows.
+    prismaMock.courseMembershipFindMany.mockResolvedValue([]);
     const r = await requestRescheduleHandler({ ctx, input: { cohortId: 1, phase: "BASIC" } });
     expect(r).toEqual({ revision: 2, state: "COLLECTING", joinedExistingRound: false });
     expect(prismaMock.phaseSchedulingRound.updateMany).toHaveBeenCalledWith({

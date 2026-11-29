@@ -14,6 +14,8 @@ import {
 } from "../lib/assignSlots";
 import { getOrCreateRound, requireInstructor } from "../lib/auth";
 import { instantOrderKey, nowInCohort } from "../lib/cohortTime";
+import { mapSerializationConflict } from "../lib/txErrors";
+import { planConfirmSummaryNotices, writeOutbox } from "../lib/outbox";
 import { dateToDbDate } from "../lib/setPhaseAvailabilityForMembership";
 import type { TConfirmScheduleInputSchema, TProposeScheduleInputSchema } from "./rounds.schema";
 
@@ -127,11 +129,12 @@ export const confirmScheduleHandler = async ({ ctx, input }: Ctx & { input: TCon
   // snapshot; the CAS on (id, revision, state) aborts if a reschedule or
   // another confirm landed instead of clobbering the newer round state,
   // and a confirm can never follow a confirm (must reschedule first).
-  const assignment = await prisma.$transaction(
+  const assignment = await mapSerializationConflict(() =>
+    prisma.$transaction(
     async (tx) => {
       const db = tx as unknown as CourseDb & Pick<typeof prisma, "courseCohort">;
       const round = await getOrCreateRound(input.cohortId, input.phase, db);
-      const { remaining, minOrder, busy } = await splitHeldLessons(input.cohortId, input.phase, db);
+      const { remaining, history, minOrder, busy } = await splitHeldLessons(input.cohortId, input.phase, db);
       const checkBusy = (a: { date: string; startMin: number; endMin: number }, label: string) => {
         const hit = busy.find((b) => b.date === a.date && intervalsOverlap(a, b));
         if (hit) {
@@ -323,10 +326,40 @@ export const confirmScheduleHandler = async ({ ctx, input }: Ctx & { input: TCon
           message: "The round changed while confirming (a reschedule or another confirmation landed); review and retry",
         });
       }
+      // Outbox (DB rows only, nothing is sent here): one consolidated
+      // summary per cohort member with an email, inside the same
+      // serializable transaction as the confirmation. Deduped per
+      // (round, revision, recipient, kind).
+      const members = await tx.courseMembership.findMany({
+        where: { cohortId: input.cohortId },
+        select: { id: true, email: true },
+      });
+      const lessonById = new Map(remaining.map((l) => [l.id, l]));
+      await writeOutbox(
+        tx,
+        planConfirmSummaryNotices(
+          { cohortId: input.cohortId, roundId: round.id, revision: round.revision, phase: input.phase },
+          members.map((m) => ({ membershipId: m.id, email: m.email })),
+          {
+            upcoming: result.map((a) => ({
+              lessonId: a.lessonId,
+              position: lessonById.get(a.lessonId)?.position ?? 0,
+              title: lessonById.get(a.lessonId)?.title ?? "",
+              date: a.date,
+              startMin: a.startMin,
+              endMin: a.endMin,
+            })),
+            heldCount: history.filter((l) => l.assignment.status === "HELD").length,
+            cancelled: history
+              .filter((l) => l.assignment.status === "CANCELLED")
+              .map((l) => ({ position: l.position, title: l.title })),
+          }
+        )
+      );
       return result;
     },
     { isolationLevel: "Serializable" }
-  );
+  ));
 
   const round = await getOrCreateRound(input.cohortId, input.phase);
   return { revision: round.revision, state: "CONFIRMED" as const, assignment };

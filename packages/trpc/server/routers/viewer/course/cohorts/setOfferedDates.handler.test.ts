@@ -46,6 +46,18 @@ describe("setOfferedDates", () => {
     });
   });
 
+  it("maps a P2034 serialization failure to CONFLICT (concurrent offered-set edit)", async () => {
+    const { setOfferedDatesHandler } = await import("./setOfferedDates.handler");
+    prismaMock.courseMembership.findFirst.mockResolvedValue(instructor);
+    prismaMock.courseCohort.findUnique.mockResolvedValue({ id: 1, timezone: "Asia/Singapore" });
+    prismaMock.phaseSchedulingRound.upsert.mockResolvedValue({ id: 3, revision: 1, state: "COLLECTING" });
+    prismaMock.$transaction.mockRejectedValueOnce(Object.assign(new Error("Serialization failure"), { code: "P2034" }));
+    await expect(
+      setOfferedDatesHandler({ ctx, input: { cohortId: 1, phase: "BASIC", dates: ["2027-01-05"] } })
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(prismaMock.phaseOfferedDate.deleteMany).not.toHaveBeenCalled();
+  });
+
   it("rejects weekends and past dates", async () => {
     const { setOfferedDatesHandler } = await import("./setOfferedDates.handler");
     prismaMock.courseMembership.findFirst.mockResolvedValue(instructor);

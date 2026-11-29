@@ -4,6 +4,7 @@ import { prisma } from "@calcom/prisma";
 import type { TrpcSessionUser } from "@calcom/trpc/server/types";
 
 import { requireMembership } from "../lib/auth";
+import { planRoundOpenNotices, writeOutbox } from "../lib/outbox";
 import type { TRequestRescheduleInputSchema } from "./rounds.schema";
 
 type Options = {
@@ -51,14 +52,31 @@ export const requestRescheduleHandler = async ({ ctx, input }: Options) => {
     throw new TRPCError({ code: "BAD_REQUEST", message: "This phase is cancelled" });
   }
 
-  // Compare-and-swap: only a round still CONFIRMED is bumped. Two
-  // concurrent requests cannot double-bump; the loser re-reads and joins
-  // the round the winner opened.
-  const cas = await prisma.phaseSchedulingRound.updateMany({
-    where: { id: round.id, state: "CONFIRMED" },
-    data: { state: "COLLECTING", revision: { increment: 1 } },
+  // Compare-and-swap + outbox in ONE transaction: only a round still
+  // CONFIRMED is bumped (two concurrent requests cannot double-bump), and
+  // the single everyone-notice for the new revision commits atomically
+  // with the bump, so a crash can never lose it. DB rows only; nothing is
+  // sent here. Duplicate requests join the open round and write nothing.
+  const outcome = await prisma.$transaction(async (tx) => {
+    const cas = await tx.phaseSchedulingRound.updateMany({
+      where: { id: round.id, state: "CONFIRMED" },
+      data: { state: "COLLECTING", revision: { increment: 1 } },
+    });
+    if (cas.count === 0) return { won: false as const };
+    const members = await tx.courseMembership.findMany({
+      where: { cohortId: input.cohortId },
+      select: { id: true, email: true },
+    });
+    await writeOutbox(
+      tx,
+      planRoundOpenNotices(
+        { cohortId: input.cohortId, roundId: round.id, revision: round.revision + 1, phase: input.phase },
+        members.map((m) => ({ membershipId: m.id, email: m.email }))
+      )
+    );
+    return { won: true as const };
   });
-  if (cas.count === 0) {
+  if (!outcome.won) {
     const now = await prisma.phaseSchedulingRound.findUnique({ where: { id: round.id } });
     if (now && (now.state === "COLLECTING" || now.state === "COMMON_FOUND")) {
       return { revision: now.revision, state: now.state, joinedExistingRound: true };
