@@ -3,6 +3,7 @@ import { router } from "../../../../trpc";
 
 import { ZCreateLessonInputSchema } from "./createLesson.schema";
 import { ZSetAssignmentStatusInputSchema } from "./setAssignmentStatus.schema";
+import { ZSetMeetingUrlsInputSchema } from "./setMeetingUrls.schema";
 import { ZSetRequiredAttendeesInputSchema } from "./setRequiredAttendees.schema";
 
 export const lessonsRouter = router({
@@ -17,6 +18,11 @@ export const lessonsRouter = router({
       const { setAssignmentStatusHandler } = await import("./setAssignmentStatus.handler");
       return setAssignmentStatusHandler({ ctx, input });
     }),
+
+  setMeetingUrls: authedProcedure.input(ZSetMeetingUrlsInputSchema).mutation(async ({ ctx, input }) => {
+    const { setMeetingUrlsHandler } = await import("./setMeetingUrls.handler");
+    return setMeetingUrlsHandler({ ctx, input });
+  }),
 
   setRequiredAttendees: authedProcedure
     .input(ZSetRequiredAttendeesInputSchema)
