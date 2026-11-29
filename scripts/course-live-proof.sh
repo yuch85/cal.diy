@@ -36,6 +36,7 @@ mkdir -p src/stubs gen
 cp "$REPO_ROOT/scripts/course-live-proof/proof.ts" src/
 cp "$REPO_ROOT/scripts/course-live-proof/proof-outbox.ts" src/ 2>/dev/null || true
 cp "$REPO_ROOT/scripts/course-live-proof/proof-floor.ts" src/ 2>/dev/null || true
+cp "$REPO_ROOT/scripts/course-live-proof/proof-send.ts" src/ 2>/dev/null || true
 cp "$REPO_ROOT/scripts/course-live-proof/stub-prisma.ts" src/stubs/prisma.ts
 cp "$REPO_ROOT/scripts/course-live-proof/stub-enums.ts" src/stubs/enums.ts
 cp "$REPO_ROOT/scripts/course-live-proof/stub-types.ts" src/stubs/types.ts
@@ -77,5 +78,9 @@ fi
 if [ -f src/proof-floor.ts ]; then
   echo "== running pool-floor proofs"
   COURSE_SRC="$REPO_ROOT" TSX_TSCONFIG_PATH="$WORKDIR/tsconfig.run.json" npx tsx src/proof-floor.ts
+fi
+if [ -f src/proof-send.ts ]; then
+  echo "== running sender proofs (injected recording mailer, no external sends)"
+  COURSE_SRC="$REPO_ROOT" TSX_TSCONFIG_PATH="$WORKDIR/tsconfig.run.json" npx tsx src/proof-send.ts
 fi
 echo "== done"
