@@ -5,6 +5,7 @@ const prismaMock = {
   courseCohort: { findUnique: vi.fn() },
   phaseAvailability: { count: vi.fn(), findMany: vi.fn() },
   phaseTimeProposal: { findMany: vi.fn() },
+  phaseOfferedDate: { findMany: vi.fn() },
 };
 
 vi.mock("@calcom/prisma", () => ({
@@ -36,6 +37,7 @@ describe("getDashboardForMembership", () => {
   function mockNoProposals() {
     prismaMock.phaseTimeProposal.findMany.mockResolvedValue([]);
     prismaMock.phaseAvailability.findMany.mockResolvedValue([]);
+    prismaMock.phaseOfferedDate.findMany.mockResolvedValue([]);
   }
 
   it("rejects a membership from another cohort", async () => {
@@ -188,12 +190,29 @@ describe("getDashboardForMembership", () => {
       { phase: "BASIC", revision: 1, date: day("2027-01-04"), slot: "PM" }, // stale revision
     ]);
     const dash = await getDashboardForMembership(1, 55);
-    expect(dash.marking.dates.length).toBeGreaterThan(0);
-    expect(dash.marking.dates.length).toBeLessThanOrEqual(MARKING_WINDOW_MAX_DATES);
-    for (const d of dash.marking.dates) {
+    expect(dash.marking.datesByPhase.BASIC.length).toBeGreaterThan(0);
+    expect(dash.marking.datesByPhase.BASIC.length).toBeLessThanOrEqual(MARKING_WINDOW_MAX_DATES);
+    expect(dash.marking.provisional).toBe(true); // no instructor-defined offered dates
+    for (const d of dash.marking.datesByPhase.BASIC) {
       const dow = new Date(`${d}T00:00:00Z`).getUTCDay();
       expect([1, 2, 3, 4, 5]).toContain(dow); // working days only
     }
     expect(dash.marking.myMarks.BASIC).toEqual([{ date: "2027-01-05", slot: "AM" }]);
+  });
+
+  it("uses instructor-defined offered dates as the marking universe when defined", async () => {
+    const { getDashboardForMembership } = await import("./getDashboardForMembership");
+    prismaMock.courseMembership.findUnique.mockResolvedValue({ id: 55, cohortId: 1 });
+    prismaMock.courseCohort.findUnique.mockResolvedValue(cohortWith());
+    mockNoProposals();
+    prismaMock.phaseAvailability.count.mockResolvedValue(0);
+    prismaMock.phaseOfferedDate.findMany.mockResolvedValue([
+      { phase: "BASIC", date: day("2027-01-05") },
+      { phase: "BASIC", date: day("2027-01-08") },
+    ]);
+    const dash = await getDashboardForMembership(1, 55);
+    expect(dash.marking.datesByPhase.BASIC).toEqual(["2027-01-05", "2027-01-08"]);
+    expect(dash.marking.datesByPhase.ADVANCED).toEqual([]); // undefined phase: nothing to mark
+    expect(dash.marking.provisional).toBe(false);
   });
 });

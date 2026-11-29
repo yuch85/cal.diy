@@ -44,6 +44,25 @@ export async function setPhaseAvailabilityForMembership({
     seen.add(key);
   }
 
+  // When the instructor has defined the phase's offered dates, marks
+  // outside them are rejected: the offered set is the date universe
+  // (YC, 29 Nov 2026). With no offered set defined, marking stays open
+  // and the dashboard's provisional window applies.
+  const offered = await prisma.phaseOfferedDate.findMany({
+    where: { cohortId, phase },
+    select: { date: true },
+  });
+  if (offered.length > 0) {
+    const allowed = new Set(offered.map((o) => o.date.toISOString().slice(0, 10)));
+    const outside = marks.filter((m) => !allowed.has(m.date));
+    if (outside.length > 0) {
+      throw new TRPCError({
+        code: "BAD_REQUEST",
+        message: `${outside[0].date} is not an offered date for this phase`,
+      });
+    }
+  }
+
   const rows = marks.map((m) => ({
     cohortId,
     phase,

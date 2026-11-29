@@ -92,6 +92,7 @@ Session-authed (`viewer.course`):
 | `lessons.setRequiredAttendees` | instructor | required observers per lesson |
 | `availability.setMine` | member | `{cohortId, phase, marks: [{date, slot}]}`; phase must be open; replace-all at current revision |
 | `availability.listForPhase` | instructor | per-participant marks + responded flags |
+| `cohorts.setOfferedDates` | instructor | replaces the phase's offered dates (working days, cohort timezone, no past dates); locked once the round is CONFIRMED/CANCELLED; marks outside the offered set are rejected while one is defined |
 | `links.issue` | instructor | raw token returned once; distribution is a separate, user-approved step |
 | `links.list` / `links.revoke` | instructor | |
 | `cohorts.addParticipants` | instructor | account-less memberships; email-dedupe (unique + P2002 race-safe) |
@@ -137,13 +138,25 @@ recipient, kind).
 `/course/join/[token]` (apps/web/modules/course/ParticipantJoinView.tsx):
 the personal-link page - confirmed sessions with their true status
 (Confirmed / Held / Cancelled), open custom-time proposals with explicit
-yes/no, and the phase-wide availability board over a rolling 6-week
-weekday window (`MARKING_WINDOW_WEEKS`, cohort timezone; instructor-
-defined windows are a future slice). Look and feel follows the ANGEL
+yes/no, and the phase-wide availability board over the instructor-defined
+offered dates for the phase (`PhaseOfferedDate`); when the instructor
+has not set them yet, a provisional rolling 6-week weekday window
+(`MARKING_WINDOW_WEEKS`, cohort timezone, author-chosen default - not a
+product requirement) is shown and labelled provisional. Look and feel follows the ANGEL
 deck language (YC, 29 Nov 2026): Guizang Editorial / Ink Monocle, Ink
 Classic preset - tokens from the PUBLIC Open Design repo, no course
 content. AM/PM marking is presented as alternatives, never two-session
 consent.
+
+## Instructor console (v1)
+
+`/course/cohorts/[cohortId]` (apps/web/modules/course/InstructorCohortView.tsx):
+the instructor's console - session history with explicit Mark held /
+Cancel / Restore (the only way a session becomes history), per-phase
+offered-date editor (`cohorts.setOfferedDates`), propose -> review the
+exact set -> confirm with its `proposalHash`, and reschedule (re-poll).
+A cancelled-not-replaced session is flagged until explicitly restored or
+deliberately left dropped.
 
 ## DB verification prep
 

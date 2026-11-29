@@ -28,7 +28,8 @@ const dashboardData = {
   cohortName: "Angel Academy Jan 2027",
   timezone: "Asia/Singapore",
   marking: {
-    dates: ["2027-01-05", "2027-01-06"],
+    datesByPhase: { BASIC: ["2027-01-05", "2027-01-06"], ADVANCED: [] },
+    provisional: false,
     myMarks: { BASIC: [{ date: "2027-01-05", slot: "AM" }], ADVANCED: [] },
   },
   attention: [

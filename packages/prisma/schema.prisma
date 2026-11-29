@@ -2941,6 +2941,22 @@ model CourseCohort {
   rounds        PhaseSchedulingRound[]
   availabilities PhaseAvailability[]
   timeProposals PhaseTimeProposal[]
+  offeredDates  PhaseOfferedDate[]
+}
+
+// Instructor-defined universe of dates a phase can be scheduled on
+// (YC, 29 Nov 2026: phase-wide availability over the dates the course
+// offers; a computed default window never replaces this). Working days
+// only. Participants mark availability within these dates; the solver's
+// pool is mark-derived, so the offered set bounds what can be proposed.
+model PhaseOfferedDate {
+  id       Int          @id @default(autoincrement())
+  cohort   CourseCohort @relation(fields: [cohortId], references: [id], onDelete: Cascade)
+  cohortId Int
+  phase    CoursePhase
+  date     DateTime     @db.Date
+
+  @@unique([cohortId, phase, date])
 }
 
 model CourseMembership {
