@@ -14,6 +14,7 @@
 set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORKDIR="${1:-$(mktemp -d /tmp/course-live-proof.XXXX)}"
+mkdir -p "$WORKDIR"
 PORT="${PORT:-54329}"
 export DATABASE_URL="postgresql://verify:verify@localhost:${PORT}/caldiy"
 export DATABASE_DIRECT_URL="$DATABASE_URL"
