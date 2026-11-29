@@ -4,7 +4,7 @@
 //
 // Rule: a working day is Mon-Fri that is not a gazetted public holiday;
 // when a holiday falls on a Sunday the following Monday is the holiday
-// (MOM, https://www.mom.gov.sg/newsroom/press-releases/2025/0616-public-holidays-for-2026).
+// (MOM, sources below).
 //
 // Wired (29 Nov 2026, per YC's deploy approval excluding SG public
 // holidays): offered-dates validation, availability-mark validation,
@@ -13,9 +13,11 @@
 // holidays.
 //
 // Hari Raya Puasa / Hari Raya Haji dates are MOM-marked "subject to
-// confirmation"; they are far outside any near-term cohort window. 2027
-// holds only New Year's Day (fixed by rule) until MOM publishes the full
-// 2027 list.
+// confirmation" in both years' lists.
+//
+// 2026: https://www.mom.gov.sg/newsroom/press-releases/2025/0616-public-holidays-for-2026
+// 2027: https://www.mom.gov.sg/newsroom/press-releases/2026/0618-public-holidays-for-2027
+// (11 gazetted holidays; the 2027 list was published 18 Jun 2026).
 
 export const SG_PUBLIC_HOLIDAYS: readonly string[] = [
   // 2026 (MOM gazetted, observed dates applied)
@@ -30,8 +32,20 @@ export const SG_PUBLIC_HOLIDAYS: readonly string[] = [
   "2026-08-10", // National Day observed (Mon; 9 Aug falls Sunday)
   "2026-11-09", // Deepavali observed (Mon; 8 Nov falls Sunday)
   "2026-12-25", // Christmas Day (Fri)
-  // 2027 (fixed-date only, pending MOM's full list)
+  // 2027 (MOM gazetted 18 Jun 2026; footnote: Monday 8 Feb 2027 is a
+  // public holiday because CNY day 2 falls on Sunday 7 Feb)
   "2027-01-01", // New Year's Day (Fri)
+  "2027-02-06", // Chinese New Year (Sat)
+  "2027-02-07", // Chinese New Year (Sun)
+  "2027-02-08", // Chinese New Year observed (Mon, per MOM footnote)
+  "2027-03-10", // Hari Raya Puasa (Wed, subject to confirmation)
+  "2027-03-26", // Good Friday
+  "2027-05-01", // Labour Day (Sat)
+  "2027-05-17", // Hari Raya Haji (Mon, subject to confirmation)
+  "2027-05-20", // Vesak Day (Thu)
+  "2027-08-09", // National Day (Mon)
+  "2027-10-28", // Deepavali (Thu)
+  "2027-12-25", // Christmas Day (Sat)
 ];
 
 const HOLIDAY_SET = new Set(SG_PUBLIC_HOLIDAYS);

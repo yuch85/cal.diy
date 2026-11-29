@@ -81,7 +81,7 @@ describe("setOfferedDates", () => {
       setOfferedDatesHandler({ ctx, input: { cohortId: 1, phase: "BASIC", dates: ["2026-12-25"] } }) // Christmas, Friday
     ).rejects.toMatchObject({ code: "BAD_REQUEST", message: expect.stringContaining("public holidays") });
     await expect(
-      setOfferedDatesHandler({ ctx, input: { cohortId: 1, phase: "BASIC", dates: ["2027-01-01"] } }) // New Year's Day, Friday
+      setOfferedDatesHandler({ ctx, input: { cohortId: 1, phase: "BASIC", dates: ["2027-02-08"] } }) // CNY observed Monday, inside cohort horizon
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
     expect(prismaMock.phaseOfferedDate.createMany).not.toHaveBeenCalled();
   });
