@@ -2928,21 +2928,21 @@ enum TimeProposalState {
 }
 
 model CourseCohort {
-  id          Int                @id @default(autoincrement())
-  name        String
+  id             Int                    @id @default(autoincrement())
+  name           String
   // IANA timezone the course runs in. Every @db.Date / @db.Time value in
   // the course models is a wall-clock time in this timezone; the app
   // converts for display. v1 runs in Asia/Singapore.
-  timezone    String             @default("Asia/Singapore")
-  createdAt   DateTime           @default(now())
-  lessons       CourseLesson[]
-  memberships   CourseMembership[]
-  phaseOpenings CoursePhaseOpening[]
-  rounds        PhaseSchedulingRound[]
+  timezone       String                 @default("Asia/Singapore")
+  createdAt      DateTime               @default(now())
+  lessons        CourseLesson[]
+  memberships    CourseMembership[]
+  phaseOpenings  CoursePhaseOpening[]
+  rounds         PhaseSchedulingRound[]
   availabilities PhaseAvailability[]
-  timeProposals PhaseTimeProposal[]
-  offeredDates  PhaseOfferedDate[]
-  outboxNotices CourseOutboxNotice[]
+  timeProposals  PhaseTimeProposal[]
+  offeredDates   PhaseOfferedDate[]
+  outboxNotices  CourseOutboxNotice[]
 }
 
 // Instructor-defined universe of dates a phase can be scheduled on
@@ -2964,31 +2964,31 @@ model PhaseOfferedDate {
 }
 
 model CourseMembership {
-  id       Int          @id @default(autoincrement())
-  cohort   CourseCohort @relation(fields: [cohortId], references: [id], onDelete: Cascade)
-  cohortId Int
+  id               Int          @id @default(autoincrement())
+  cohort           CourseCohort @relation(fields: [cohortId], references: [id], onDelete: Cascade)
+  cohortId         Int
   // The durable participant record: identity lives here, independent of
   // any Cal account or participant link (YC, 29 Nov 2026). A student
   // needs no Cal account.
-  displayName String
-  email       String?
+  displayName      String
+  email            String?
   // Set when the participant confirms the saved email on their own
   // portal (no verification email is sent; dispatch to unconfirmed
   // addresses is a dispatch-gate decision, not assumed here). Cleared
   // whenever the email changes.
   emailConfirmedAt DateTime?
   // Linked Cal account when the participant has one (the instructor does).
-  user        User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  userId      Int?
-  role        CourseRole
+  user             User?        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId           Int?
+  role             CourseRole
 
-  availabilities    PhaseAvailability[]
-  attendanceChoices LessonAttendanceChoice[]
-  requiredAttendees LessonRequiredAttendee[]
-  participantLinks  CourseParticipantLink[]
-  timeProposals     PhaseTimeProposal[]
+  availabilities        PhaseAvailability[]
+  attendanceChoices     LessonAttendanceChoice[]
+  requiredAttendees     LessonRequiredAttendee[]
+  participantLinks      CourseParticipantLink[]
+  timeProposals         PhaseTimeProposal[]
   timeProposalResponses PhaseTimeProposalResponse[]
-  outboxNotices CourseOutboxNotice[]
+  outboxNotices         CourseOutboxNotice[]
 
   // Account-linked memberships dedupe on (cohortId, userId, role).
   // Account-less memberships dedupe on (cohortId, email, role); emails
@@ -3022,14 +3022,14 @@ model CoursePhaseOpening {
 // CONFIRMED round back to COLLECTING and increments revision, so a fresh
 // re-poll never counts stale marks and old rounds stay auditable.
 model PhaseSchedulingRound {
-  id        Int             @id @default(autoincrement())
-  cohort    CourseCohort    @relation(fields: [cohortId], references: [id], onDelete: Cascade)
-  cohortId  Int
-  phase     CoursePhase
-  state     PhaseRoundState @default(COLLECTING)
-  revision  Int             @default(1)
-  createdAt DateTime        @default(now())
-  updatedAt DateTime        @updatedAt
+  id            Int                  @id @default(autoincrement())
+  cohort        CourseCohort         @relation(fields: [cohortId], references: [id], onDelete: Cascade)
+  cohortId      Int
+  phase         CoursePhase
+  state         PhaseRoundState      @default(COLLECTING)
+  revision      Int                  @default(1)
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
   outboxNotices CourseOutboxNotice[]
 
   @@unique([cohortId, phase])
@@ -3070,33 +3070,33 @@ model PhaseAvailability {
 // layer lets the admin accept only when every compulsory attendee has
 // answered available=true at the current round revision.
 model PhaseTimeProposal {
-  id           Int               @id @default(autoincrement())
-  cohort       CourseCohort      @relation(fields: [cohortId], references: [id], onDelete: Cascade)
+  id           Int                         @id @default(autoincrement())
+  cohort       CourseCohort                @relation(fields: [cohortId], references: [id], onDelete: Cascade)
   cohortId     Int
   phase        CoursePhase
-  proposedBy   CourseMembership  @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  proposedBy   CourseMembership            @relation(fields: [membershipId], references: [id], onDelete: Cascade)
   membershipId Int
   revision     Int
-  date         DateTime          @db.Date
-  startTime    DateTime          @db.Time
-  endTime      DateTime          @db.Time
-  state        TimeProposalState @default(PROPOSED)
+  date         DateTime                    @db.Date
+  startTime    DateTime                    @db.Time
+  endTime      DateTime                    @db.Time
+  state        TimeProposalState           @default(PROPOSED)
   responses    PhaseTimeProposalResponse[]
-  createdAt    DateTime          @default(now())
-  updatedAt    DateTime          @updatedAt
+  createdAt    DateTime                    @default(now())
+  updatedAt    DateTime                    @updatedAt
 
   @@index([cohortId, phase, revision])
 }
 
 model PhaseTimeProposalResponse {
-  id           Int                @id @default(autoincrement())
-  proposal     PhaseTimeProposal  @relation(fields: [proposalId], references: [id], onDelete: Cascade)
+  id           Int               @id @default(autoincrement())
+  proposal     PhaseTimeProposal @relation(fields: [proposalId], references: [id], onDelete: Cascade)
   proposalId   Int
-  membership   CourseMembership   @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  membership   CourseMembership  @relation(fields: [membershipId], references: [id], onDelete: Cascade)
   membershipId Int
   available    Boolean
-  createdAt    DateTime           @default(now())
-  updatedAt    DateTime           @updatedAt
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
 
   @@unique([proposalId, membershipId])
 }
@@ -3157,16 +3157,16 @@ enum LessonAssignmentStatus {
 }
 
 model LessonAssignment {
-  id             Int                    @id @default(autoincrement())
-  lesson         CourseLesson           @relation(fields: [lessonId], references: [id], onDelete: Cascade)
-  lessonId       Int                    @unique
-  date           DateTime               @db.Date
-  startTime      DateTime               @db.Time
-  endTime        DateTime               @db.Time
-  status         LessonAssignmentStatus @default(SCHEDULED)
-  assignedBy     User                   @relation(fields: [assignedById], references: [id])
-  assignedById   Int
-  assignedAt     DateTime               @default(now())
+  id           Int                    @id @default(autoincrement())
+  lesson       CourseLesson           @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  lessonId     Int                    @unique
+  date         DateTime               @db.Date
+  startTime    DateTime               @db.Time
+  endTime      DateTime               @db.Time
+  status       LessonAssignmentStatus @default(SCHEDULED)
+  assignedBy   User                   @relation(fields: [assignedById], references: [id])
+  assignedById Int
+  assignedAt   DateTime               @default(now())
 }
 
 // Instructor-controlled per-lesson flag: an OBSERVER listed here is
@@ -3193,14 +3193,14 @@ model LessonRequiredAttendee {
 // deviation from HashedLink/VerificationToken/InstantMeetingToken, which
 // store tokens plain.
 model CourseParticipantLink {
-  id           Int              @id @default(autoincrement())
-  membership   CourseMembership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
-  membershipId Int
-  tokenHash    String           @unique
-  expiresAt    DateTime?
-  revokedAt    DateTime?
-  lastUsedAt   DateTime?
-  createdAt    DateTime         @default(now())
+  id            Int                  @id @default(autoincrement())
+  membership    CourseMembership     @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  membershipId  Int
+  tokenHash     String               @unique
+  expiresAt     DateTime?
+  revokedAt     DateTime?
+  lastUsedAt    DateTime?
+  createdAt     DateTime             @default(now())
   outboxNotices CourseOutboxNotice[]
 
   @@index([membershipId])
@@ -3223,7 +3223,6 @@ enum CourseNoticeKind {
 }
 
 enum CourseNoticeStatus {
-
   PENDING
   // Claimed by a dispatcher, send in flight; never delivered yet.
   SENDING
@@ -3237,27 +3236,27 @@ enum CourseNoticeStatus {
 // payload never holds a raw participant token; links are issued at send time.
 // Dedupe: one row per (round, revision, recipient, kind).
 model CourseOutboxNotice {
-  id           Int                @id @default(autoincrement())
-  cohort       CourseCohort       @relation(fields: [cohortId], references: [id], onDelete: Cascade)
-  cohortId     Int
-  round        PhaseSchedulingRound @relation(fields: [roundId], references: [id], onDelete: Cascade)
-  roundId      Int
-  revision     Int
-  membership   CourseMembership   @relation(fields: [membershipId], references: [id], onDelete: Cascade)
-  membershipId Int
-  kind         CourseNoticeKind
-  status       CourseNoticeStatus @default(PENDING)
-  payload      Json
+  id                Int                    @id @default(autoincrement())
+  cohort            CourseCohort           @relation(fields: [cohortId], references: [id], onDelete: Cascade)
+  cohortId          Int
+  round             PhaseSchedulingRound   @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  roundId           Int
+  revision          Int
+  membership        CourseMembership       @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  membershipId      Int
+  kind              CourseNoticeKind
+  status            CourseNoticeStatus     @default(PENDING)
+  payload           Json
   // The portal link minted for THIS notice at dispatch (raw token lives
   // only in the email body; the row keeps the link id so a failed send
   // revokes exactly the capability it created).
-  participantLink  CourseParticipantLink? @relation(fields: [participantLinkId], references: [id], onDelete: SetNull)
+  participantLink   CourseParticipantLink? @relation(fields: [participantLinkId], references: [id], onDelete: SetNull)
   participantLinkId Int?
   // Set by the claim CAS; the stale-SENDING reaper ages on this, not on
   // createdAt, so an old backlog row claimed seconds ago is never swept.
-  claimedAt    DateTime?
-  createdAt    DateTime           @default(now())
-  sentAt       DateTime?
+  claimedAt         DateTime?
+  createdAt         DateTime               @default(now())
+  sentAt            DateTime?
 
   @@unique([roundId, revision, membershipId, kind])
   @@index([status])
