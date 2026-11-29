@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import prisma from "@calcom/prisma";
 import route from "../../../../apps/web/pages/api/course-participant/[trpc]";
 import { callParticipant } from "../../../../apps/web/modules/course/participantApi";
+import { workingDayProblem } from "../routers/viewer/course/lib/sgHolidays";
 import { hashParticipantToken } from "../routers/viewer/course/lib/tokens";
 const run = process.env.COURSE_REAL_DB === "1";
 let server: Server; let base = "";
@@ -57,10 +58,32 @@ describe.skipIf(!run)("portal client against shipped route", () => {
       await expect(callParticipant("setEmail", TOK, { email: `b.${tag}@example.test` })).rejects.toMatchObject({ data: { code: "CONFLICT", httpStatus: 409 } });
       await callParticipant("confirmEmail", TOK, { email: `a.${tag}@example.test` });
       expect(((await callParticipant("dashboard", TOK, {})) as any).profile.emailConfirmed).toBe(true);
-      const day = (() => { for (let i = 20; i < 80; i++) { const dd = new Date(Date.now() + i * 86400000); const s = dd.toISOString().slice(0, 10); const w = dd.getUTCDay(); if (w > 0 && w < 6) return s; } return ""; })();
-      const sa = await callParticipant("setAvailability", TOK, { phase: "BASIC", marks: [{ date: day, slot: "AM" }] }).catch((e) => e);
-      // The date may fall outside the cohort window: a refusal is fine, a transport failure is not.
-      if (sa instanceof Error) expect((sa as { data?: { httpStatus?: number } }).data?.httpStatus).toBeLessThan(500);
+      const nextDay = (pred: (dd: Date, s: string) => boolean) => {
+        for (let i = 20; i < 120; i++) {
+          const dd = new Date(Date.now() + i * 86400000);
+          const s = dd.toISOString().slice(0, 10);
+          if (pred(dd, s)) return s;
+        }
+        throw new Error("no candidate day");
+      };
+      const day = nextDay((dd, s) => dd.getUTCDay() > 0 && dd.getUTCDay() < 6 && workingDayProblem(s) === null);
+      const weekend = nextDay((dd) => dd.getUTCDay() === 6);
+      const rows = () => prisma.phaseAvailability.count({ where: { membershipId: (globalThis as any).__ids.a } });
+      // Valid write on an open phase lands exactly one row for this participant.
+      await callParticipant("setAvailability", TOK, { phase: "BASIC", marks: [{ date: day, slot: "AM" }] });
+      expect(await rows()).toBe(1);
+      // Refusals are 400 and leave the stored marks unchanged: weekend date, closed phase, duplicate mark.
+      for (const [phase, marks] of [
+        ["BASIC", [{ date: weekend, slot: "AM" }]],
+        ["ADVANCED", [{ date: day, slot: "AM" }]],
+        ["BASIC", [{ date: day, slot: "PM" }, { date: day, slot: "PM" }]],
+      ] as const) {
+        const e: any = await callParticipant("setAvailability", TOK, { phase, marks: [...marks] }).catch((x) => x);
+        expect(e.data?.httpStatus, `${phase} ${JSON.stringify(marks)}`).toBe(400);
+      }
+      expect(await rows()).toBe(1);
+      const kept = await prisma.phaseAvailability.findMany({ where: { membershipId: (globalThis as any).__ids.a } });
+      expect(kept[0].slot).toBe("AM");
       const bad = await callParticipant("dashboard", TOKB + "x", {}).catch((e) => e);
       expect(bad.data.httpStatus).toBe(401);
       const prop = await prisma.phaseTimeProposal.create({ data: { cohortId: (globalThis as any).__ids.c, phase: "BASIC", membershipId: (globalThis as any).__ids.a, revision: 1, date: new Date("2027-03-02"), startTime: new Date("1970-01-01T10:00:00Z"), endTime: new Date("1970-01-01T11:00:00Z") } });
