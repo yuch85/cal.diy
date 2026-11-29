@@ -6,6 +6,7 @@ import { ZCreateCohortInputSchema } from "./createCohort.schema";
 import { ZMyDashboardInputSchema } from "./myDashboard.schema";
 import { ZSetOfferedDatesInputSchema } from "./setOfferedDates.schema";
 import { ZOpenPhaseInputSchema } from "./openPhase.schema";
+import { ZPreviewNoticesInputSchema } from "./previewNotices.schema";
 
 export const cohortsRouter = router({
   create: authedProcedure.input(ZCreateCohortInputSchema).mutation(async ({ ctx, input }) => {
@@ -33,6 +34,11 @@ export const cohortsRouter = router({
   openPhase: authedProcedure.input(ZOpenPhaseInputSchema).mutation(async ({ ctx, input }) => {
     const { openPhaseHandler } = await import("./openPhase.handler");
     return openPhaseHandler({ ctx, input });
+  }),
+
+  previewNotices: authedProcedure.input(ZPreviewNoticesInputSchema).query(async ({ ctx, input }) => {
+    const { previewNoticesHandler } = await import("./previewNotices.handler");
+    return previewNoticesHandler({ ctx, input });
   }),
 
   listMine: authedProcedure.query(async ({ ctx }) => {

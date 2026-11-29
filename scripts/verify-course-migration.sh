@@ -22,7 +22,8 @@ for f in packages/prisma/migrations/20261129080000_course_phase_wide_v2/migratio
          packages/prisma/migrations/20261129090000_course_membership_email_dedupe/migration.sql \
          packages/prisma/migrations/20261129100000_lesson_assignment_status/migration.sql \
          packages/prisma/migrations/20261129110000_phase_offered_date/migration.sql \
-         packages/prisma/migrations/20261129120000_course_outbox_notice/migration.sql; do
+         packages/prisma/migrations/20261129120000_course_outbox_notice/migration.sql \
+         packages/prisma/migrations/20261129130000_course_notice_dispatch/migration.sql; do
   cat "$f" >> "$CONCAT"
 done
 python3 - "$REGEN" "$CONCAT" <<'PYEOF'
@@ -54,11 +55,21 @@ def normalize(path):
             parts.append(cur)
         return [p.strip() for p in parts]
 
+    addvals = {}
+    addvals = {}
+    for st in stmts:
+        st2 = ws(st).replace('"public"."', '"')
+        am = re.match(r"ALTER TYPE \"(\w+)\" ADD VALUE '(\w+)'$", st2)
+        if am:
+            addvals.setdefault(am.group(1), set()).add(am.group(2))
+
     for st in stmts:
         st = ws(st).replace('"public"."', '"')
+        if re.match(r"ALTER TYPE \"(\w+)\" ADD VALUE '(\w+)'$", st):
+            continue  # folded into the ENUM fact below
         m = re.match(r'CREATE TYPE "(\w+)" AS ENUM \((.*)\)$', st)
         if m:
-            vals = sorted(v.strip().strip("'") for v in m.group(2).split(","))
+            vals = sorted(set(v.strip().strip("'") for v in m.group(2).split(",")) | addvals.get(m.group(1), set()))
             facts.add(f"ENUM|{m.group(1)}|{','.join(vals)}")
             continue
         m = re.match(r'CREATE TABLE "(\w+)" \((.*)\)$', st)

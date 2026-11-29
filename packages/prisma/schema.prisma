@@ -3191,6 +3191,7 @@ model CourseParticipantLink {
   revokedAt    DateTime?
   lastUsedAt   DateTime?
   createdAt    DateTime         @default(now())
+  outboxNotices CourseOutboxNotice[]
 
   @@index([membershipId])
 }
@@ -3212,7 +3213,10 @@ enum CourseNoticeKind {
 }
 
 enum CourseNoticeStatus {
+
   PENDING
+  // Claimed by a dispatcher, send in flight; never delivered yet.
+  SENDING
   SENT
   SKIPPED
   FAILED
@@ -3234,6 +3238,14 @@ model CourseOutboxNotice {
   kind         CourseNoticeKind
   status       CourseNoticeStatus @default(PENDING)
   payload      Json
+  // The portal link minted for THIS notice at dispatch (raw token lives
+  // only in the email body; the row keeps the link id so a failed send
+  // revokes exactly the capability it created).
+  participantLink  CourseParticipantLink? @relation(fields: [participantLinkId], references: [id], onDelete: SetNull)
+  participantLinkId Int?
+  // Set by the claim CAS; the stale-SENDING reaper ages on this, not on
+  // createdAt, so an old backlog row claimed seconds ago is never swept.
+  claimedAt    DateTime?
   createdAt    DateTime           @default(now())
   sentAt       DateTime?
 
