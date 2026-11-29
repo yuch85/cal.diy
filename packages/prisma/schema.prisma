@@ -508,10 +508,9 @@ model User {
   oAuthClients                   OAuthClient[]
   holidaySettings                UserHolidaySettings?
   courseMemberships              CourseMembership[]
+  coursePhaseOpenings            CoursePhaseOpening[]
+  courseLessonAssignments        LessonAssignment[]
   instructedLessons              CourseLesson[]                @relation("lesson_instructor")
-  lessonAvailabilities           LessonAvailability[]
-  lessonAttendanceChoices        LessonAttendanceChoice[]
-  lockedLessonSchedules          LessonSchedule[]              @relation("schedule_locked_by")
 
   autoOptInFeatures Boolean @default(false)
 
@@ -2857,9 +2856,14 @@ model AttributeSyncFieldMapping {
 }
 
 // --- Course scheduling layer (Angel Academy) ---
-// Availability here is date-based: an instructor offers concrete dates per
-// lesson, participants mark the offered dates they can attend. This differs
-// from Availability, which models weekly-recurring working hours.
+// A living course calendar (YC, 29 Nov 2026): availability is PHASE-WIDE.
+// Participants mark every date they can attend in an open phase, more than
+// the phase's session count X; the app finds X common dates for the admin
+// to confirm; lessons are assigned to dates in chronological teaching
+// order. A reschedule changes the date set and the remaining sessions
+// re-flow around the revised dates, keeping their phase and number.
+// This differs from Availability, which models weekly-recurring working
+// hours.
 
 enum CoursePhase {
   BASIC
@@ -2869,9 +2873,11 @@ enum CoursePhase {
 enum CourseRole {
   STUDENT
   INSTRUCTOR
-  // OPEN PRODUCT DECISION (unconfirmed): whether OBSERVER availability
-  // blocks locking. The lock lane must not silently include or exclude
-  // observers in the common-date intersection until that is settled.
+  // CONFIRMED (YC, 29 Nov 2026): OBSERVER availability does not block the
+  // common-date pool by default; observers join the agreed dates. The
+  // instructor can mark a specific observer as required for a specific
+  // lesson via LessonRequiredAttendee; that observer then constrains only
+  // the date assigned to that lesson.
   OBSERVER
 }
 
@@ -2881,16 +2887,44 @@ enum LessonModePolicy {
   EITHER
 }
 
-enum LessonScheduleState {
+// Explicit state machine for a phase's scheduling round (Alice STYLE.md,
+// "Explicit State Machines"). Transitions:
+//   COLLECTING -> COMMON_FOUND   (solver finds >= X assignable slots)
+//   COMMON_FOUND -> CONFIRMED    (admin confirms the date set)
+//   CONFIRMED -> COLLECTING      (reschedule: revision bumps, re-poll)
+//   COMMON_FOUND -> COLLECTING   (admin rejects the proposal)
+// Any state -> CANCELLED         (instructor cancels the phase)
+enum PhaseRoundState {
   COLLECTING
   COMMON_FOUND
-  LOCKED
+  CONFIRMED
   CANCELLED
 }
 
 enum LessonAttendanceMode {
   PHYSICAL
   ONLINE
+}
+
+// Broad availability picking (YC, 29 Nov 2026): for each date a
+// participant ticks AM, PM or both. AM is the 10:00-11:30 block, PM is
+// 15:00-16:30 (cohort timezone; YC's fixed working-day session times).
+// The page labels these meanings visibly; no free-text time entry.
+enum AvailabilitySlot {
+  AM
+  PM
+}
+
+// AM/PM are defaults, not hard limits (YC, 29 Nov 2026): a participant can
+// propose an actual session time outside the standard blocks. The proposal
+// needs fresh availability responses from every compulsory attendee for
+// the exact proposed time and admin confirmation; an AM/PM tick never
+// counts as agreement to a shifted time.
+enum TimeProposalState {
+  PROPOSED
+  ACCEPTED
+  DECLINED
+  WITHDRAWN
 }
 
 model CourseCohort {
@@ -2901,20 +2935,140 @@ model CourseCohort {
   // converts for display. v1 runs in Asia/Singapore.
   timezone    String             @default("Asia/Singapore")
   createdAt   DateTime           @default(now())
-  lessons     CourseLesson[]
-  memberships CourseMembership[]
+  lessons       CourseLesson[]
+  memberships   CourseMembership[]
+  phaseOpenings CoursePhaseOpening[]
+  rounds        PhaseSchedulingRound[]
+  availabilities PhaseAvailability[]
+  timeProposals PhaseTimeProposal[]
 }
 
 model CourseMembership {
   id       Int          @id @default(autoincrement())
   cohort   CourseCohort @relation(fields: [cohortId], references: [id], onDelete: Cascade)
   cohortId Int
-  user     User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  userId   Int
-  role     CourseRole
+  // The durable participant record: identity lives here, independent of
+  // any Cal account or participant link (YC, 29 Nov 2026). A student
+  // needs no Cal account.
+  displayName String
+  email       String?
+  // Linked Cal account when the participant has one (the instructor does).
+  user        User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId      Int?
+  role        CourseRole
 
+  availabilities    PhaseAvailability[]
+  attendanceChoices LessonAttendanceChoice[]
+  requiredAttendees LessonRequiredAttendee[]
+  participantLinks  CourseParticipantLink[]
+  timeProposals     PhaseTimeProposal[]
+  timeProposalResponses PhaseTimeProposalResponse[]
+
+  // Account-linked memberships dedupe on (cohortId, userId, role);
+  // Postgres treats NULL userIds as distinct, so account-less
+  // participants are deduped on email in the app layer.
   @@unique([cohortId, userId, role])
   @@index([userId])
+}
+
+// Opening a phase releases all of its sessions for availability collection
+// as one batch (YC, 29 Nov 2026: "Ok basic phase dates now available for
+// booking", confirmed independently for Advanced). Collection is
+// availability gathering, not unilateral booking. A phase with no opening
+// row is closed; opening is recorded once and is idempotent.
+model CoursePhaseOpening {
+  id         Int          @id @default(autoincrement())
+  cohort     CourseCohort @relation(fields: [cohortId], references: [id], onDelete: Cascade)
+  cohortId   Int
+  phase      CoursePhase
+  openedAt   DateTime     @default(now())
+  openedBy   User         @relation(fields: [openedById], references: [id])
+  openedById Int
+
+  @@unique([cohortId, phase])
+}
+
+// The current scheduling round for one phase. revision starts at 1; a
+// reschedule request (any compulsory attendee, or the instructor) moves a
+// CONFIRMED round back to COLLECTING and increments revision, so a fresh
+// re-poll never counts stale marks and old rounds stay auditable.
+model PhaseSchedulingRound {
+  id        Int             @id @default(autoincrement())
+  cohort    CourseCohort    @relation(fields: [cohortId], references: [id], onDelete: Cascade)
+  cohortId  Int
+  phase     CoursePhase
+  state     PhaseRoundState @default(COLLECTING)
+  revision  Int             @default(1)
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+
+  @@unique([cohortId, phase])
+}
+
+// One participant's available dates for one phase at one round revision.
+// Participants mark MORE dates than the phase's session count (YC,
+// 29 Nov 2026); marks from older revisions are preserved for audit and
+// never count towards the current common-date pool.
+model PhaseAvailability {
+  id           Int              @id @default(autoincrement())
+  cohort       CourseCohort     @relation(fields: [cohortId], references: [id], onDelete: Cascade)
+  cohortId     Int
+  phase        CoursePhase
+  membership   CourseMembership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  membershipId Int
+  revision     Int              @default(1)
+  date         DateTime         @db.Date
+  slot         AvailabilitySlot
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  // One row per (date, slot); a participant may mark both AM and PM on
+  // the same date (two rows) to say either block works for them - the
+  // marks are alternatives, not consent to two sessions in one day.
+  // CONFIRMED (YC, 29 Nov 2026): automatic proposals put sessions on
+  // SEPARATE days by default ("Separate days"), so a default proposal
+  // for X sessions needs X distinct common days. The admin can
+  // explicitly override and place sessions on the same day ("that's a
+  // default proposal in principle I can reschedule it to same day"),
+  // keeping teaching order and checking availability for actual times.
+  @@unique([cohortId, phase, membershipId, revision, date, slot])
+  @@index([cohortId, phase, date])
+}
+
+// A proposed custom session time for a phase (see TimeProposalState
+// comment). Responses are collected per compulsory attendee; the app
+// layer lets the admin accept only when every compulsory attendee has
+// answered available=true at the current round revision.
+model PhaseTimeProposal {
+  id           Int               @id @default(autoincrement())
+  cohort       CourseCohort      @relation(fields: [cohortId], references: [id], onDelete: Cascade)
+  cohortId     Int
+  phase        CoursePhase
+  proposedBy   CourseMembership  @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  membershipId Int
+  revision     Int
+  date         DateTime          @db.Date
+  startTime    DateTime          @db.Time
+  endTime      DateTime          @db.Time
+  state        TimeProposalState @default(PROPOSED)
+  responses    PhaseTimeProposalResponse[]
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+
+  @@index([cohortId, phase, revision])
+}
+
+model PhaseTimeProposalResponse {
+  id           Int                @id @default(autoincrement())
+  proposal     PhaseTimeProposal  @relation(fields: [proposalId], references: [id], onDelete: Cascade)
+  proposalId   Int
+  membership   CourseMembership   @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  membershipId Int
+  available    Boolean
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+
+  @@unique([proposalId, membershipId])
 }
 
 model CourseLesson {
@@ -2923,6 +3077,8 @@ model CourseLesson {
   cohortId          Int
   phase             CoursePhase
   // Lesson index within the phase, e.g. Basic Day 1-5, Advanced 1-8.
+  // Teaching order is fixed; dates move around it (living course
+  // calendar, YC 29 Nov 2026).
   position          Int
   title             String
   // Duration in minutes, mirrors EventType.length.
@@ -2934,14 +3090,14 @@ model CourseLesson {
   // actionable message, never an unhandled FK error.
   instructor        User                     @relation("lesson_instructor", fields: [instructorId], references: [id])
   instructorId      Int
-  schedule          LessonSchedule?
-  availabilities    LessonAvailability[]
+  assignment        LessonAssignment?
   attendanceChoices LessonAttendanceChoice[]
-  // Created when the schedule locks; carries attendees, location and
-  // notifications through the standard booking pipeline.
-  // @unique: one Booking backs exactly one locked lesson. Sharing a Booking
-  // across lessons would break reschedule/cancel semantics and stable
-  // calendar identity.
+  requiredAttendees LessonRequiredAttendee[]
+  // Created when an assignment is confirmed; carries attendees, location
+  // and notifications through the standard booking pipeline.
+  // @unique: one Booking backs exactly one assigned lesson. Sharing a
+  // Booking across lessons would break reschedule/cancel semantics and
+  // stable calendar identity.
   booking           Booking?                 @relation("lesson_booking", fields: [bookingId], references: [id])
   bookingId         Int?                     @unique
 
@@ -2949,50 +3105,65 @@ model CourseLesson {
   @@index([instructorId])
 }
 
-model LessonAvailability {
-  id        Int          @id @default(autoincrement())
-  lesson    CourseLesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
-  lessonId  Int
-  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  userId    Int
-  date      DateTime     @db.Date
-  // Optional time window within the date; null means the whole day.
-  startTime DateTime?    @db.Time
-  endTime   DateTime?    @db.Time
-  createdAt DateTime     @default(now())
-  updatedAt DateTime     @updatedAt
-
-  // Multiple rows per (lesson, user, date) are allowed so a participant
-  // can mark e.g. a morning and an evening window on the same date.
-  // Postgres treats NULLs as distinct in unique indexes, so the app layer
-  // keeps at most one whole-day row per (lesson, user, date) and treats it
-  // as exclusive with timed windows.
-  @@unique([lessonId, userId, date, startTime])
-  @@index([lessonId, date])
+// The confirmed date+time for one lesson. On a reschedule re-flow the
+// remaining (not yet held) lessons are re-assigned chronologically from
+// the new date set; held sessions stay as history. The previous
+// assignment is replaced only when the admin confirms the new set.
+model LessonAssignment {
+  id             Int          @id @default(autoincrement())
+  lesson         CourseLesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  lessonId       Int          @unique
+  date           DateTime     @db.Date
+  startTime      DateTime     @db.Time
+  endTime        DateTime     @db.Time
+  assignedBy     User         @relation(fields: [assignedById], references: [id])
+  assignedById   Int
+  assignedAt     DateTime     @default(now())
 }
 
-model LessonSchedule {
-  id              Int                 @id @default(autoincrement())
-  lesson          CourseLesson        @relation(fields: [lessonId], references: [id], onDelete: Cascade)
-  lessonId        Int                 @unique
-  state           LessonScheduleState @default(COLLECTING)
-  lockedDate      DateTime?           @db.Date
-  lockedStartTime DateTime?           @db.Time
-  lockedEndTime   DateTime?           @db.Time
-  lockedBy        User?               @relation("schedule_locked_by", fields: [lockedByUserId], references: [id])
-  lockedByUserId  Int?
-  lockedAt        DateTime?
-  createdAt       DateTime            @default(now())
-  updatedAt       DateTime            @updatedAt
+// Instructor-controlled per-lesson flag: an OBSERVER listed here is
+// required for that lesson and constrains which pooled date that lesson
+// can take. Observers not listed here never constrain the schedule
+// (confirmed policy, YC 29 Nov 2026). Rows for STUDENT/INSTRUCTOR members
+// are meaningless (they always shape the pool) and the app layer only
+// offers observer memberships for selection.
+model LessonRequiredAttendee {
+  id           Int              @id @default(autoincrement())
+  lesson       CourseLesson     @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  lessonId     Int
+  membership   CourseMembership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  membershipId Int
+
+  @@unique([lessonId, membershipId])
+}
+
+// Unique per-participant private links (YC, 29 Nov 2026): each participant
+// gets their own URL so availability and responses are recorded against
+// their name. Bearer capability: anyone holding the link acts as that
+// participant (YC accepted this). Only the SHA-256 hash of the token is
+// stored - the raw token appears only in the issued URL - a deliberate
+// deviation from HashedLink/VerificationToken/InstantMeetingToken, which
+// store tokens plain.
+model CourseParticipantLink {
+  id           Int              @id @default(autoincrement())
+  membership   CourseMembership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  membershipId Int
+  tokenHash    String           @unique
+  expiresAt    DateTime?
+  revokedAt    DateTime?
+  lastUsedAt   DateTime?
+  createdAt    DateTime         @default(now())
+
+  @@index([membershipId])
 }
 
 model LessonAttendanceChoice {
-  id       Int                  @id @default(autoincrement())
-  lesson   CourseLesson         @relation(fields: [lessonId], references: [id], onDelete: Cascade)
-  lessonId Int
-  user     User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
-  userId   Int
-  mode     LessonAttendanceMode
+  id           Int                  @id @default(autoincrement())
+  lesson       CourseLesson         @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  lessonId     Int
+  membership   CourseMembership     @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  membershipId Int
+  mode         LessonAttendanceMode
 
-  @@unique([lessonId, userId])
+  @@unique([lessonId, membershipId])
 }

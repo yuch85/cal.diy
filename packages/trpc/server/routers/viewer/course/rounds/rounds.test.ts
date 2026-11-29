@@ -1,0 +1,139 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const prismaMock = {
+  courseMembership: { findFirst: vi.fn() },
+  lessonRequiredAttendee: { findFirst: vi.fn() },
+  phaseSchedulingRound: { findUnique: vi.fn(), update: vi.fn() },
+  coursePhaseOpening: { findUnique: vi.fn() },
+  phaseTimeProposal: { create: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
+  phaseTimeProposalResponse: { upsert: vi.fn(), findMany: vi.fn() },
+  courseMembershipFindMany: vi.fn(),
+  $transaction: vi.fn(async (arg: unknown) => {
+    if (Array.isArray(arg)) return Promise.all(arg);
+    return (arg as (p: typeof prismaMock) => unknown)(prismaMock);
+  }),
+};
+// findMany lives on the model; attach properly
+(prismaMock.courseMembership as Record<string, unknown>).findMany = prismaMock.courseMembershipFindMany;
+
+vi.mock("@calcom/prisma", () => ({
+  prisma: prismaMock,
+  default: prismaMock,
+}));
+
+const ctx = { user: { id: 7 } };
+const student = { id: 55, cohortId: 1, userId: 7, role: "STUDENT" };
+
+describe("requestRescheduleHandler", () => {
+  afterEach(() => {
+    vi.clearAllMocks();
+    vi.resetModules();
+  });
+
+  it("moves a CONFIRMED round to COLLECTING and bumps the revision", async () => {
+    const { requestRescheduleHandler } = await import("./requestReschedule.handler");
+    prismaMock.courseMembership.findFirst.mockResolvedValue(student);
+    prismaMock.phaseSchedulingRound.findUnique.mockResolvedValue({ id: 3, state: "CONFIRMED", revision: 1 });
+    prismaMock.phaseSchedulingRound.update.mockResolvedValue({ id: 3, state: "COLLECTING", revision: 2 });
+    const r = await requestRescheduleHandler({ ctx, input: { cohortId: 1, phase: "BASIC" } });
+    expect(r).toEqual({ revision: 2, state: "COLLECTING", joinedExistingRound: false });
+    expect(prismaMock.phaseSchedulingRound.update).toHaveBeenCalledWith({
+      where: { id: 3 },
+      data: { state: "COLLECTING", revision: { increment: 1 } },
+    });
+  });
+
+  it("joins an already-open round without bumping (anti-spam dedupe)", async () => {
+    const { requestRescheduleHandler } = await import("./requestReschedule.handler");
+    prismaMock.courseMembership.findFirst.mockResolvedValue(student);
+    prismaMock.phaseSchedulingRound.findUnique.mockResolvedValue({ id: 3, state: "COLLECTING", revision: 2 });
+    const r = await requestRescheduleHandler({ ctx, input: { cohortId: 1, phase: "BASIC" } });
+    expect(r.joinedExistingRound).toBe(true);
+    expect(prismaMock.phaseSchedulingRound.update).not.toHaveBeenCalled();
+  });
+
+  it("rejects an observer who is not required on any lesson of the phase", async () => {
+    const { requestRescheduleHandler } = await import("./requestReschedule.handler");
+    prismaMock.courseMembership.findFirst.mockResolvedValue({ ...student, role: "OBSERVER" });
+    prismaMock.lessonRequiredAttendee.findFirst.mockResolvedValue(null);
+    await expect(
+      requestRescheduleHandler({ ctx, input: { cohortId: 1, phase: "BASIC" } })
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+});
+
+describe("proposals", () => {
+  afterEach(() => {
+    vi.clearAllMocks();
+    vi.resetModules();
+  });
+
+  it("rejects a proposal with start >= end", async () => {
+    const { proposeTimeHandler } = await import("./proposals.handler");
+    prismaMock.courseMembership.findFirst.mockResolvedValue(student);
+    prismaMock.coursePhaseOpening.findUnique.mockResolvedValue({ id: 1 });
+    await expect(
+      proposeTimeHandler({
+        ctx,
+        input: { cohortId: 1, phase: "BASIC", date: "2027-01-05", startTime: "10:00", endTime: "09:00" },
+      })
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(prismaMock.phaseTimeProposal.create).not.toHaveBeenCalled();
+  });
+
+  it("blocks acceptance until every compulsory attendee said yes to the exact time", async () => {
+    const { decideProposalHandler } = await import("./proposals.handler");
+    prismaMock.phaseTimeProposal.findUnique.mockResolvedValue({
+      id: 5,
+      cohortId: 1,
+      membershipId: 55,
+      state: "PROPOSED",
+    });
+    prismaMock.courseMembership.findFirst.mockResolvedValue({ ...student, role: "INSTRUCTOR" });
+    prismaMock.courseMembershipFindMany.mockResolvedValue([{ id: 55 }, { id: 56 }, { id: 57 }]);
+    prismaMock.phaseTimeProposalResponse.findMany.mockResolvedValue([{ membershipId: 55 }, { membershipId: 56 }]);
+    await expect(decideProposalHandler({ ctx, input: { proposalId: 5, decision: "ACCEPTED" } })).rejects.toMatchObject(
+      { code: "BAD_REQUEST" }
+    );
+    expect(prismaMock.phaseTimeProposal.update).not.toHaveBeenCalled();
+  });
+
+  it("accepts when all compulsory attendees confirmed", async () => {
+    const { decideProposalHandler } = await import("./proposals.handler");
+    prismaMock.phaseTimeProposal.findUnique.mockResolvedValue({
+      id: 5,
+      cohortId: 1,
+      membershipId: 55,
+      state: "PROPOSED",
+    });
+    prismaMock.courseMembership.findFirst.mockResolvedValue({ ...student, role: "INSTRUCTOR" });
+    prismaMock.courseMembershipFindMany.mockResolvedValue([{ id: 55 }, { id: 56 }]);
+    prismaMock.phaseTimeProposalResponse.findMany.mockResolvedValue([{ membershipId: 55 }, { membershipId: 56 }]);
+    prismaMock.phaseTimeProposal.update.mockResolvedValue({ id: 5, state: "ACCEPTED" });
+    const r = await decideProposalHandler({ ctx, input: { proposalId: 5, decision: "ACCEPTED" } });
+    expect(r.state).toBe("ACCEPTED");
+  });
+
+  it("lets the proposer withdraw their own proposal", async () => {
+    const { decideProposalHandler } = await import("./proposals.handler");
+    prismaMock.phaseTimeProposal.findUnique.mockResolvedValue({
+      id: 5,
+      cohortId: 1,
+      membershipId: 55,
+      state: "PROPOSED",
+    });
+    prismaMock.courseMembership.findFirst.mockResolvedValue(student);
+    prismaMock.phaseTimeProposal.update.mockResolvedValue({ id: 5, state: "WITHDRAWN" });
+    const r = await decideProposalHandler({ ctx, input: { proposalId: 5, decision: "WITHDRAWN" } });
+    expect(r.state).toBe("WITHDRAWN");
+  });
+
+  it("rejects responses on a closed proposal", async () => {
+    const { respondToProposalHandler } = await import("./proposals.handler");
+    prismaMock.phaseTimeProposal.findUnique.mockResolvedValue({ id: 5, cohortId: 1, state: "ACCEPTED" });
+    prismaMock.courseMembership.findFirst.mockResolvedValue(student);
+    await expect(
+      respondToProposalHandler({ ctx, input: { proposalId: 5, available: true } })
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+});
