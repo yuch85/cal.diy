@@ -2869,6 +2869,9 @@ enum CoursePhase {
 enum CourseRole {
   STUDENT
   INSTRUCTOR
+  // OPEN PRODUCT DECISION (unconfirmed): whether OBSERVER availability
+  // blocks locking. The lock lane must not silently include or exclude
+  // observers in the common-date intersection until that is settled.
   OBSERVER
 }
 
@@ -2893,6 +2896,10 @@ enum LessonAttendanceMode {
 model CourseCohort {
   id          Int                @id @default(autoincrement())
   name        String
+  // IANA timezone the course runs in. Every @db.Date / @db.Time value in
+  // the course models is a wall-clock time in this timezone; the app
+  // converts for display. v1 runs in Asia/Singapore.
+  timezone    String             @default("Asia/Singapore")
   createdAt   DateTime           @default(now())
   lessons     CourseLesson[]
   memberships CourseMembership[]
@@ -2921,6 +2928,10 @@ model CourseLesson {
   // Duration in minutes, mirrors EventType.length.
   length            Int
   modePolicy        LessonModePolicy         @default(EITHER)
+  // Restrict (Prisma default for required relations): deleting a user who
+  // instructs lessons fails at the database. Account deletion must first
+  // archive or reassign their cohorts; the app surfaces that as an
+  // actionable message, never an unhandled FK error.
   instructor        User                     @relation("lesson_instructor", fields: [instructorId], references: [id])
   instructorId      Int
   schedule          LessonSchedule?
@@ -2928,8 +2939,11 @@ model CourseLesson {
   attendanceChoices LessonAttendanceChoice[]
   // Created when the schedule locks; carries attendees, location and
   // notifications through the standard booking pipeline.
+  // @unique: one Booking backs exactly one locked lesson. Sharing a Booking
+  // across lessons would break reschedule/cancel semantics and stable
+  // calendar identity.
   booking           Booking?                 @relation("lesson_booking", fields: [bookingId], references: [id])
-  bookingId         Int?
+  bookingId         Int?                     @unique
 
   @@unique([cohortId, phase, position])
   @@index([instructorId])
@@ -2948,7 +2962,12 @@ model LessonAvailability {
   createdAt DateTime     @default(now())
   updatedAt DateTime     @updatedAt
 
-  @@unique([lessonId, userId, date])
+  // Multiple rows per (lesson, user, date) are allowed so a participant
+  // can mark e.g. a morning and an evening window on the same date.
+  // Postgres treats NULLs as distinct in unique indexes, so the app layer
+  // keeps at most one whole-day row per (lesson, user, date) and treats it
+  // as exclusive with timed windows.
+  @@unique([lessonId, userId, date, startTime])
   @@index([lessonId, date])
 }
 

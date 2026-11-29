@@ -17,6 +17,7 @@ CREATE TYPE "public"."LessonAttendanceMode" AS ENUM ('PHYSICAL', 'ONLINE');
 CREATE TABLE "public"."CourseCohort" (
     "id" SERIAL NOT NULL,
     "name" TEXT NOT NULL,
+    "timezone" TEXT NOT NULL DEFAULT 'Asia/Singapore',
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "CourseCohort_pkey" PRIMARY KEY ("id")
@@ -94,6 +95,9 @@ CREATE INDEX "CourseMembership_userId_idx" ON "public"."CourseMembership"("userI
 CREATE UNIQUE INDEX "CourseMembership_cohortId_userId_role_key" ON "public"."CourseMembership"("cohortId", "userId", "role");
 
 -- CreateIndex
+CREATE UNIQUE INDEX "CourseLesson_bookingId_key" ON "public"."CourseLesson"("bookingId");
+
+-- CreateIndex
 CREATE INDEX "CourseLesson_instructorId_idx" ON "public"."CourseLesson"("instructorId");
 
 -- CreateIndex
@@ -103,7 +107,7 @@ CREATE UNIQUE INDEX "CourseLesson_cohortId_phase_position_key" ON "public"."Cour
 CREATE INDEX "LessonAvailability_lessonId_date_idx" ON "public"."LessonAvailability"("lessonId", "date");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "LessonAvailability_lessonId_userId_date_key" ON "public"."LessonAvailability"("lessonId", "userId", "date");
+CREATE UNIQUE INDEX "LessonAvailability_lessonId_userId_date_startTime_key" ON "public"."LessonAvailability"("lessonId", "userId", "date", "startTime");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "LessonSchedule_lessonId_key" ON "public"."LessonSchedule"("lessonId");
