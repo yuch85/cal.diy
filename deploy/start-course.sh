@@ -2,7 +2,9 @@
 # Starts the production server on a port taken from the environment.
 # Nothing is hardcoded: the host owner allocates the port (CALDIY_PORT)
 # and this script refuses to start without one, so a port collision is
-# never guessed past. Binds loopback only; put a reverse proxy in front.
+# never guessed past. Binds loopback by default; put a reverse proxy in front.
+# If the proxy is on another machine, set CALDIY_BIND to this host's one LAN
+# IPv4 address. Wildcard addresses (0.0.0.0, ::) are refused on purpose.
 # Secrets come from the environment file the host owner provides; this
 # script never reads or prints them.
 set -euo pipefail
@@ -18,10 +20,23 @@ if [ "$CALDIY_PORT" -lt 1024 ] || [ "$CALDIY_PORT" -gt 65535 ]; then
   echo "CALDIY_PORT must be 1024-65535" >&2; exit 2
 fi
 
-# Refuse if something already listens there.
-if (exec 3<>"/dev/tcp/127.0.0.1/$CALDIY_PORT") 2>/dev/null; then
-  echo "port $CALDIY_PORT is already in use; ask the host owner for another" >&2; exit 3
-fi
+BIND="${CALDIY_BIND-127.0.0.1}"
+case "$BIND" in
+  127.0.0.1) ;;
+  0.0.0.0|::|"") echo "CALDIY_BIND must be one specific IPv4 address, not a wildcard" >&2; exit 2;;
+  *[!0-9.]*|*..*|.*|*.) echo "CALDIY_BIND must be an IPv4 address like 192.168.8.200" >&2; exit 2;;
+  *) if ! printf '%s' "$BIND" | grep -Eq '^([0-9]{1,3}\.){3}[0-9]{1,3}$' \
+       || ! printf '%s' "$BIND" | tr . '\n' | awk '$1>255{bad=1} END{exit bad}'; then
+       echo "CALDIY_BIND must be an IPv4 address like 192.168.8.200" >&2; exit 2
+     fi;;
+esac
+
+# Refuse if something already listens there (on loopback or on the bind address).
+for h in 127.0.0.1 "$BIND"; do
+  if (exec 3<>"/dev/tcp/$h/$CALDIY_PORT") 2>/dev/null; then
+    echo "port $CALDIY_PORT is already in use on $h; ask the host owner for another" >&2; exit 3
+  fi
+done
 
 export PORT="$CALDIY_PORT"
-exec yarn workspace @calcom/web next start -H 127.0.0.1 -p "$PORT"
+exec yarn workspace @calcom/web next start -H "$BIND" -p "$PORT"
