@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 
 import { useParticipantApi } from "./participantApi";
 import styles from "./course-ink.module.css";
+import monthStyles from "./course-month.module.css";
+import { monthWeeks, monthsOf } from "./monthGrid";
 
 type Phase = "BASIC" | "ADVANCED";
 type Slot = "AM" | "PM";
@@ -255,26 +257,19 @@ export default function ParticipantJoinView({ token }: { token: string }) {
                 later dates cannot be checked yet. Your instructor will add them once it is updated.
               </div>
             )}
-            <div className={styles.grid}>
-              <div className={`${styles.cell} ${styles.head}`}>Date</div>
-              <div className={`${styles.cell} ${styles.head}`}>Morning {SLOT_LABEL.AM}</div>
-              <div className={`${styles.cell} ${styles.head}`}>Afternoon {SLOT_LABEL.PM}</div>
-              {d.marking.datesByPhase[phase].length === 0 && (
-                <p className={styles.muted}>
-                  {d.marking.provisional[phase] && d.marking.holidayListEndsAt
-                    ? `No dates to show up to ${d.marking.holidayListEndsAt} - your instructor will add later ones.`
-                    : "No dates offered for this phase yet - your instructor will add them."}
-                </p>
-              )}
-              {d.marking.datesByPhase[phase].map((date) => (
-                <FragmentRow
-                  key={date}
-                  date={date}
-                  marks={marks[phase]}
-                  onToggle={(slot) => toggle(phase, { date, slot })}
-                />
-              ))}
-            </div>
+            {d.marking.datesByPhase[phase].length === 0 ? (
+              <p className={styles.muted}>
+                {d.marking.provisional[phase] && d.marking.holidayListEndsAt
+                  ? `No dates to show up to ${d.marking.holidayListEndsAt} - your instructor will add later ones.`
+                  : "No dates offered for this phase yet - your instructor will add them."}
+              </p>
+            ) : (
+              <MonthCalendar
+                dates={d.marking.datesByPhase[phase]}
+                marks={marks[phase]}
+                onToggle={(date, slot) => toggle(phase, { date, slot })}
+              />
+            )}
             <div className={styles.actions}>
               <button
                 className={styles.primary}
@@ -297,32 +292,78 @@ export default function ParticipantJoinView({ token }: { token: string }) {
   );
 }
 
-function FragmentRow({
-  date,
+const DOW = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+// Month view: every offered day has an AM and a PM button; tap to mark free,
+// tap again to clear. Days that are not offered are shown dimmed and cannot
+// be marked. Nothing is typed.
+function MonthCalendar({
+  dates,
   marks,
   onToggle,
 }: {
-  date: string;
+  dates: string[];
   marks: Set<string>;
-  onToggle: (slot: Slot) => void;
+  onToggle: (date: string, slot: Slot) => void;
 }) {
-  const day = new Date(`${date}T00:00:00Z`);
-  const label = day.toLocaleDateString("en-SG", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+  const months = useMemo(() => monthsOf(dates), [dates]);
+  const offered = useMemo(() => new Set(dates), [dates]);
+  const [idx, setIdx] = useState(0);
+  const month = months[Math.min(idx, months.length - 1)];
+  const weeks = monthWeeks(month, offered);
+  const name = new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-SG", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
   return (
-    <>
-      <div className={styles.cell}>{label}</div>
-      {(["AM", "PM"] as const).map((slot) => {
-        const on = marks.has(`${date}#${slot}`);
-        return (
-          <button
-            key={slot}
-            className={`${styles.slot} ${on ? styles.slotOn : ""}`}
-            aria-pressed={on}
-            onClick={() => onToggle(slot)}>
-            {on ? "Available" : "-"}
-          </button>
-        );
-      })}
-    </>
+    <div>
+      <div className={monthStyles.nav}>
+        <button className={styles.ghost} disabled={idx <= 0} onClick={() => setIdx(idx - 1)} aria-label="Previous month">
+          Previous
+        </button>
+        <span className={monthStyles.monthName}>{name}</span>
+        <button
+          className={styles.ghost}
+          disabled={idx >= months.length - 1}
+          onClick={() => setIdx(idx + 1)}
+          aria-label="Next month">
+          Next
+        </button>
+      </div>
+      <div className={monthStyles.cal}>
+        {DOW.map((n) => (
+          <div className={monthStyles.dow} key={n}>
+            {n}
+          </div>
+        ))}
+        {weeks.flat().map((c, i) =>
+          c === null ? (
+            <div key={`b${i}`} />
+          ) : (
+            <div className={`${monthStyles.day} ${c.offered ? "" : monthStyles.off}`} key={c.date}>
+              <span className={monthStyles.num}>{c.day}</span>
+              {c.offered &&
+                (["AM", "PM"] as const).map((slot) => {
+                  const on = marks.has(`${c.date}#${slot}`);
+                  return (
+                    <button
+                      key={slot}
+                      className={`${monthStyles.slotBtn} ${on ? monthStyles.slotBtnOn : ""}`}
+                      aria-pressed={on}
+                      aria-label={`${c.date} ${slot === "AM" ? "morning" : "afternoon"} ${SLOT_LABEL[slot]}`}
+                      onClick={() => onToggle(c.date, slot)}>
+                      {slot}
+                    </button>
+                  );
+                })}
+            </div>
+          )
+        )}
+      </div>
+      <p className={styles.muted}>
+        AM is {SLOT_LABEL.AM}, PM is {SLOT_LABEL.PM}. Tap to mark yourself free, tap again to clear.
+      </p>
+    </div>
   );
 }
