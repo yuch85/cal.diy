@@ -3,6 +3,7 @@ import { TRPCError } from "@trpc/server";
 import { prisma } from "@calcom/prisma";
 
 import { nowInCohort } from "./cohortTime";
+import { isWorkingDay } from "./sgHolidays";
 
 export type DashboardLessonState =
   // Assigned a confirmed date+time. Only this state is "confirmed";
@@ -217,9 +218,9 @@ export async function getDashboardForMembership(
     const start = new Date(`${today}T00:00:00Z`);
     for (let i = 0; windowDates.length < MARKING_WINDOW_MAX_DATES && i < MARKING_WINDOW_WEEKS * 7; i++) {
       const d = new Date(start.getTime() + i * 86400000);
-      const dow = d.getUTCDay();
-      if (dow === 0 || dow === 6) continue;
-      windowDates.push(d.toISOString().slice(0, 10));
+      const iso = d.toISOString().slice(0, 10);
+      if (!isWorkingDay(iso)) continue;
+      windowDates.push(iso);
     }
   }
   const datesByPhase: MarkingBoard["datesByPhase"] = { BASIC: [], ADVANCED: [] };

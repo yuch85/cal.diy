@@ -72,6 +72,20 @@ describe("setOfferedDates", () => {
     expect(prismaMock.phaseOfferedDate.createMany).not.toHaveBeenCalled();
   });
 
+  it("rejects Singapore public holidays (YC, 29 Nov 2026: exclude SG PHs)", async () => {
+    const { setOfferedDatesHandler } = await import("./setOfferedDates.handler");
+    prismaMock.courseMembership.findFirst.mockResolvedValue(instructor);
+    prismaMock.courseCohort.findUnique.mockResolvedValue({ id: 1, timezone: "Asia/Singapore" });
+    prismaMock.phaseSchedulingRound.upsert.mockResolvedValue({ id: 3, revision: 1, state: "COLLECTING" });
+    await expect(
+      setOfferedDatesHandler({ ctx, input: { cohortId: 1, phase: "BASIC", dates: ["2026-12-25"] } }) // Christmas, Friday
+    ).rejects.toMatchObject({ code: "BAD_REQUEST", message: expect.stringContaining("public holidays") });
+    await expect(
+      setOfferedDatesHandler({ ctx, input: { cohortId: 1, phase: "BASIC", dates: ["2027-01-01"] } }) // New Year's Day, Friday
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(prismaMock.phaseOfferedDate.createMany).not.toHaveBeenCalled();
+  });
+
   it("locks the offered set once the round is CONFIRMED (CAS conflict)", async () => {
     const { setOfferedDatesHandler } = await import("./setOfferedDates.handler");
     prismaMock.courseMembership.findFirst.mockResolvedValue(instructor);

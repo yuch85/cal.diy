@@ -6,9 +6,11 @@
 // when a holiday falls on a Sunday the following Monday is the holiday
 // (MOM, https://www.mom.gov.sg/newsroom/press-releases/2025/0616-public-holidays-for-2026).
 //
-// INERT PREP: nothing calls this yet. Wiring into the offered-dates
-// validation and the provisional pool floor waits on the product decision
-// (auto-exclude PHs vs leave all Mon-Fri bookable).
+// Wired (29 Nov 2026, per YC's deploy approval excluding SG public
+// holidays): offered-dates validation, availability-mark validation,
+// custom-time proposals, the provisional marking window and the
+// solver's pool floor all reject Mon-Fri that are gazetted public
+// holidays.
 //
 // Hari Raya Puasa / Hari Raya Haji dates are MOM-marked "subject to
 // confirmation"; they are far outside any near-term cohort window. 2027

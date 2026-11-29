@@ -19,6 +19,7 @@ export type CourseDb = Pick<
 
 import { getOrCreateRound } from "./auth";
 import { nowInCohort } from "./cohortTime";
+import { isWorkingDay } from "./sgHolidays";
 
 export type PoolEntry = {
   // YYYY-MM-DD, wall-clock in the cohort timezone.
@@ -177,16 +178,15 @@ export async function computeCommonPool(
   });
   const offered = offeredRows.length > 0 ? new Set(offeredRows.map((o) => o.date.toISOString().slice(0, 10))) : null;
   // With no defined set the pool is unbounded by the set, but not
-  // unbounded in time: weekend/past entries written before the
+  // unbounded in time: weekend/holiday/past entries written before the
   // write-time gates existed can still sit in the DB, so the pool
-  // applies the same weekday + not-past floor (cohort timezone) the
+  // applies the same working-day + not-past floor (cohort timezone) the
   // gates enforce. A defined set already satisfies the floor (its
   // dates are validated at write).
   const { date: cohortToday } = await nowInCohort(cohortId, db);
   const floorOk = (date: string): boolean => {
     if (date < cohortToday) return false;
-    const dow = new Date(`${date}T00:00:00Z`).getUTCDay();
-    return dow !== 0 && dow !== 6;
+    return isWorkingDay(date);
   };
   const compulsory = await db.courseMembership.findMany({
     where: { cohortId, role: { in: ["STUDENT", "INSTRUCTOR"] } },

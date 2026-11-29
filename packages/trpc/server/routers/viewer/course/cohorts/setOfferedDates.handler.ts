@@ -4,6 +4,7 @@ import { prisma } from "@calcom/prisma";
 import type { TrpcSessionUser } from "@calcom/trpc/server/types";
 
 import { getOrCreateRound, requireInstructor } from "../lib/auth";
+import { isWorkingDay } from "../lib/sgHolidays";
 import { mapSerializationConflict } from "../lib/txErrors";
 import { nowInCohort } from "../lib/cohortTime";
 import { dateToDbDate } from "../lib/setPhaseAvailabilityForMembership";
@@ -37,9 +38,11 @@ export const setOfferedDatesHandler = async ({ ctx, input }: Ctx & { input: TSet
       throw new TRPCError({ code: "BAD_REQUEST", message: `Duplicate date ${d}` });
     }
     seen.add(d);
-    const dow = new Date(`${d}T00:00:00Z`).getUTCDay();
-    if (dow === 0 || dow === 6) {
-      throw new TRPCError({ code: "BAD_REQUEST", message: `${d} is not a working day` });
+    if (!isWorkingDay(d)) {
+      throw new TRPCError({
+        code: "BAD_REQUEST",
+        message: `${d} is not a working day (Mon-Fri except Singapore public holidays)`,
+      });
     }
     if (d < now.date) {
       throw new TRPCError({ code: "BAD_REQUEST", message: `${d} is in the past (cohort timezone ${now.timezone})` });
