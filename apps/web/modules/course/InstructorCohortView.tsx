@@ -321,7 +321,7 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
                     {p.email ? ` - ${p.email}` : " - no email"}
                   </span>
                   <span className={styles.actions}>
-                    {p.email && p.emailConfirmed && <span className={styles.tag}>Email confirmed</span>}
+                    {p.email && p.emailConfirmed && <span className={styles.tag}>Confirmed by participant</span>}
                     {p.email && !p.emailConfirmed && <span className={styles.tag}>Unconfirmed</span>}
                     {!p.accountLinked && (
                       <button

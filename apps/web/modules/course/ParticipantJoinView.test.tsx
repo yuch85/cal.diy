@@ -183,7 +183,7 @@ describe("ParticipantJoinView", () => {
     useQuery.mockReturnValue({ isPending: false, data: unconfirmed, error: null, refetch: vi.fn() });
     const { unmount } = render(<ParticipantJoinView token="tok" />);
     fireEvent.click(screen.getByRole("button", { name: "This address is correct" }));
-    await waitFor(() => expect(confirmEmailMutate).toHaveBeenCalledWith({ token: "tok" }));
+    await waitFor(() => expect(confirmEmailMutate).toHaveBeenCalledWith({ token: "tok", email: "alice@example.com" }));
     unmount();
     const confirmed = {
       ...dashboardData,

@@ -112,11 +112,21 @@ export default function ParticipantJoinView({ token }: { token: string }) {
 
   const confirmMyEmail = async () => {
     setEmailMsg(null);
+    const shown = dashboard.data?.profile.email;
+    if (!shown) return;
     try {
-      await confirmEmail.mutateAsync({ token });
+      // Confirm the exact address shown next to the button; if the
+      // saved address changed since this page loaded the server
+      // refuses, we reload, and the participant checks the new one.
+      await confirmEmail.mutateAsync({ token, email: shown });
       await dashboard.refetch();
-    } catch {
-      setEmailMsg("Could not confirm yet - try again.");
+    } catch (e) {
+      await dashboard.refetch();
+      setEmailMsg(
+        (e as { data?: { code?: string } })?.data?.code === "CONFLICT"
+          ? "That address just changed - check the new one and confirm it again."
+          : "Could not confirm yet - try again."
+      );
     }
   };
 

@@ -158,7 +158,7 @@ describe("InstructorCohortView", () => {
   it("lists the roster with email states; edit is offered only for account-less participants", async () => {
     useQuery.mockReturnValue({ isPending: false, data: dashboardData, error: null, refetch: vi.fn() });
     render(<InstructorCohortView cohortId={1} />);
-    expect(screen.getByText("Email confirmed")).toBeTruthy();
+    expect(screen.getByText("Confirmed by participant")).toBeTruthy();
     expect(screen.getByText(/no email/)).toBeTruthy();
     // Instructor row is account-linked: no edit. Alice and Bob get one each.
     expect(screen.getAllByRole("button", { name: "Edit" })).toHaveLength(2);
