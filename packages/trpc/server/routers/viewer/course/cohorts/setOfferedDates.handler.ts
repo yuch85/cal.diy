@@ -4,6 +4,7 @@ import { prisma } from "@calcom/prisma";
 import type { TrpcSessionUser } from "@calcom/trpc/server/types";
 
 import { getOrCreateRound, requireInstructor } from "../lib/auth";
+import { mapSerializationConflict } from "../lib/txErrors";
 import { nowInCohort } from "../lib/cohortTime";
 import { dateToDbDate } from "../lib/setPhaseAvailabilityForMembership";
 import type { TSetOfferedDatesInputSchema } from "./setOfferedDates.schema";
@@ -52,7 +53,8 @@ export const setOfferedDatesHandler = async ({ ctx, input }: Ctx & { input: TSet
   // longer a valid reviewed proposal. Marks themselves are NOT deleted
   // or revision-bumped - valid availability inside the new set keeps
   // counting; the solver's pool filter ignores marks outside it.
-  await prisma.$transaction(
+  await mapSerializationConflict(() =>
+    prisma.$transaction(
     async (tx) => {
     const cas = await tx.phaseSchedulingRound.updateMany({
       where: { id: round.id, revision: round.revision, state: { in: ["COLLECTING", "COMMON_FOUND"] } },
@@ -72,6 +74,7 @@ export const setOfferedDatesHandler = async ({ ctx, input }: Ctx & { input: TSet
     }
     },
     { isolationLevel: "Serializable" }
+    )
   );
   return { cohortId: input.cohortId, phase: input.phase, dates: [...seen].sort(), cleared: input.clear === true };
 };

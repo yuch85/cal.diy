@@ -2,6 +2,8 @@
 // dedupe-safe writer. DB rows only: nothing in this file sends anything.
 // Payloads carry no raw participant tokens; links are issued at send time.
 
+import type { Prisma } from "@calcom/prisma/client";
+
 export type NoticeKind = "ROUND_OPEN" | "CONFIRM_SUMMARY";
 
 export type Recipient = { membershipId: number; email: string | null };
@@ -30,7 +32,7 @@ export type OutboxRow = {
   revision: number;
   membershipId: number;
   kind: NoticeKind;
-  payload: Record<string, unknown>;
+  payload: Prisma.InputJsonValue;
 };
 
 type Base = { cohortId: number; roundId: number; revision: number; phase: "BASIC" | "ADVANCED" };

@@ -12,7 +12,7 @@ export async function mapSerializationConflict<T>(run: () => Promise<T>): Promis
     if (typeof e === "object" && e !== null && (e as { code?: unknown }).code === "P2034") {
       throw new TRPCError({
         code: "CONFLICT",
-        message: "The schedule changed while confirming (concurrent update); review and retry",
+        message: "The schedule changed concurrently (another update landed); review and retry",
       });
     }
     throw e;
