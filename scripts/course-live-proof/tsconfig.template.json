@@ -1,0 +1,28 @@
+{
+  "compilerOptions": {
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "target": "es2022",
+    "strict": false,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "allowJs": true,
+    "paths": {
+      "@calcom/prisma": [
+        "/tmp/realdb/stubs/prisma.ts"
+      ],
+      "@calcom/prisma/enums": [
+        "/tmp/realdb/stubs/enums.ts"
+      ],
+      "@calcom/trpc/server/types": [
+        "/tmp/realdb/stubs/types.ts"
+      ],
+      "@trpc/server": [
+        "/tmp/realdb/node_modules/@trpc/server/dist/index.cjs"
+      ],
+      "zod": [
+        "/tmp/realdb/node_modules/zod/index.cjs"
+      ]
+    }
+  }
+}
