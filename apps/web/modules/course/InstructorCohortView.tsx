@@ -347,8 +347,8 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
           <hr className={styles.hairline} />
           <p className={styles.muted}>
             Every lesson and event in teaching order, with its length. The scheduler uses this list to work out how
-            many sessions are needed and how long each one is. A scheduled or delivered session cannot be edited here
-            yet: cancel its date and re-propose first.
+            many sessions are needed and how long each one is. A scheduled session cannot be edited here yet:
+            cancel its date and re-propose first. A delivered session cannot be edited.
           </p>
           {[...d.scheduled, ...d.unscheduled]
             .sort((a, b) => a.phase.localeCompare(b.phase) || a.sequence - b.sequence || a.lessonId - b.lessonId)

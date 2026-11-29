@@ -1,0 +1,9 @@
+.nav { display: flex; align-items: center; justify-content: space-between; margin: 8px 0; }
+.monthName { font-weight: 600; }
+.cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
+.dow { font-size: 11px; text-align: center; opacity: 0.7; padding: 2px 0; }
+.day { min-height: 74px; border: 1px solid rgba(0, 0, 0, 0.12); border-radius: 4px; padding: 2px; display: flex; flex-direction: column; gap: 2px; }
+.off { opacity: 0.35; }
+.num { font-size: 11px; text-align: left; }
+.slotBtn { flex: 1; min-height: 28px; font-size: 11px; border: 1px solid rgba(0, 0, 0, 0.25); border-radius: 3px; background: transparent; cursor: pointer; }
+.slotBtnOn { background: #1f6f43; color: #fff; border-color: #1f6f43; font-weight: 600; }
