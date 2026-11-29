@@ -1,0 +1,433 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Course participant agent API",
+    "version": "1",
+    "description": "What a participant can do through their personal link, for an agent acting for that participant. Auth: Authorization: Bearer <participant link token>. The token is never accepted in a URL or body. Every operation is POST with the body { json: <input> }; results are under result.data.json. Responses are sent with Cache-Control: no-store. Instructor API keys are not accepted here. This API has no operation that sends email."
+  },
+  "components": {
+    "securitySchemes": {
+      "participantToken": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    }
+  },
+  "paths": {
+    "/api/course-participant/confirmEmail": {
+      "post": {
+        "operationId": "confirmEmail",
+        "security": [
+          {
+            "participantToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "json"
+                ],
+                "properties": {
+                  "json": {
+                    "type": "object",
+                    "properties": {
+                      "email": {
+                        "type": "string",
+                        "format": "email"
+                      }
+                    },
+                    "required": [
+                      "email"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Result envelope; the output is under result.data.json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "json": {},
+                            "meta": {
+                              "type": "object",
+                              "description": "superjson type hints (Dates etc.), optional"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input, or the token was sent in the body"
+          },
+          "401": {
+            "description": "Missing, unknown, revoked or expired participant token"
+          },
+          "405": {
+            "description": "Any method other than POST"
+          }
+        }
+      }
+    },
+    "/api/course-participant/dashboard": {
+      "post": {
+        "operationId": "dashboard",
+        "security": [
+          {
+            "participantToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "json"
+                ],
+                "properties": {
+                  "json": {
+                    "type": "object",
+                    "properties": {},
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Result envelope; the output is under result.data.json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "json": {},
+                            "meta": {
+                              "type": "object",
+                              "description": "superjson type hints (Dates etc.), optional"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input, or the token was sent in the body"
+          },
+          "401": {
+            "description": "Missing, unknown, revoked or expired participant token"
+          },
+          "405": {
+            "description": "Any method other than POST"
+          }
+        }
+      }
+    },
+    "/api/course-participant/respondToProposal": {
+      "post": {
+        "operationId": "respondToProposal",
+        "security": [
+          {
+            "participantToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "json"
+                ],
+                "properties": {
+                  "json": {
+                    "type": "object",
+                    "properties": {
+                      "proposalId": {
+                        "type": "integer"
+                      },
+                      "available": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "proposalId",
+                      "available"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Result envelope; the output is under result.data.json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "json": {},
+                            "meta": {
+                              "type": "object",
+                              "description": "superjson type hints (Dates etc.), optional"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input, or the token was sent in the body"
+          },
+          "401": {
+            "description": "Missing, unknown, revoked or expired participant token"
+          },
+          "405": {
+            "description": "Any method other than POST"
+          }
+        }
+      }
+    },
+    "/api/course-participant/setAvailability": {
+      "post": {
+        "operationId": "setAvailability",
+        "security": [
+          {
+            "participantToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "json"
+                ],
+                "properties": {
+                  "json": {
+                    "type": "object",
+                    "properties": {
+                      "phase": {
+                        "type": "string",
+                        "enum": [
+                          "BASIC",
+                          "ADVANCED"
+                        ]
+                      },
+                      "marks": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "date": {
+                              "type": "string",
+                              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                            },
+                            "slot": {
+                              "type": "string",
+                              "enum": [
+                                "AM",
+                                "PM"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "date",
+                            "slot"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "maxItems": 200
+                      }
+                    },
+                    "required": [
+                      "phase",
+                      "marks"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Result envelope; the output is under result.data.json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "json": {},
+                            "meta": {
+                              "type": "object",
+                              "description": "superjson type hints (Dates etc.), optional"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input, or the token was sent in the body"
+          },
+          "401": {
+            "description": "Missing, unknown, revoked or expired participant token"
+          },
+          "405": {
+            "description": "Any method other than POST"
+          }
+        }
+      }
+    },
+    "/api/course-participant/setEmail": {
+      "post": {
+        "operationId": "setEmail",
+        "security": [
+          {
+            "participantToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "json"
+                ],
+                "properties": {
+                  "json": {
+                    "type": "object",
+                    "properties": {
+                      "email": {
+                        "type": "string",
+                        "format": "email"
+                      }
+                    },
+                    "required": [
+                      "email"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Result envelope; the output is under result.data.json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "json": {},
+                            "meta": {
+                              "type": "object",
+                              "description": "superjson type hints (Dates etc.), optional"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input, or the token was sent in the body"
+          },
+          "401": {
+            "description": "Missing, unknown, revoked or expired participant token"
+          },
+          "405": {
+            "description": "Any method other than POST"
+          }
+        }
+      }
+    }
+  },
+  "x-operations": {
+    "queries": [
+      "dashboard"
+    ],
+    "mutations": [
+      "setAvailability",
+      "respondToProposal",
+      "setEmail",
+      "confirmEmail"
+    ]
+  }
+}
