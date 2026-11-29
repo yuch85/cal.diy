@@ -12,6 +12,17 @@ type Ctx = {
   };
 };
 
+// A cancelled item keeps its stored interval. If the lesson's length was
+// edited since, restoring would silently revive the old end time, so it is
+// refused: the item must be re-proposed with the new length.
+export function restoreIntervalMatchesLength(
+  a: { startTime: Date; endTime: Date },
+  length: number
+): boolean {
+  const mins = (d: Date) => d.getUTCHours() * 60 + d.getUTCMinutes();
+  return mins(a.endTime) - mins(a.startTime) === length;
+}
+
 // The ONLY way a session becomes history: the instructor explicitly
 // marks it HELD (delivered) or CANCELLED. Elapsed time never marks
 // anything (review finding, 29 Nov 2026: same-day completed sessions
@@ -29,6 +40,12 @@ export const setAssignmentStatusHandler = async ({ ctx, input }: Ctx & { input: 
   await requireInstructor(lesson.cohortId, ctx.user.id);
   if (!lesson.assignment) {
     throw new TRPCError({ code: "BAD_REQUEST", message: "Lesson has no scheduled session yet" });
+  }
+  if (input.status === "SCHEDULED" && !restoreIntervalMatchesLength(lesson.assignment, lesson.length)) {
+    throw new TRPCError({
+      code: "CONFLICT",
+      message: "This item's length changed after its date was set. Re-propose it instead of restoring the old time",
+    });
   }
   return prisma.lessonAssignment.update({
     where: { id: lesson.assignment.id },
