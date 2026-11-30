@@ -97,6 +97,18 @@ const dashboardData = {
       startTime: "10:00",
       endTime: "11:30",
     },
+    {
+      lessonId: 13,
+      phase: "BASIC",
+      position: 4,
+      kind: "LESSON",
+      sequence: 4,
+      title: "Capstone review",
+      state: "HELD",
+      date: "2026-12-29",
+      startTime: "10:00",
+      endTime: "11:30",
+    },
   ],
   unscheduled: [
     {
@@ -455,9 +467,17 @@ describe("InstructorCohortView", () => {
       expect((screen.getByRole("button", { name: "Move Direct Claude Code earlier" }) as HTMLButtonElement).disabled).toBe(
         true
       );
+      // A delivered (HELD) row is an anchor too: no edit, no delete, no moves.
+      expect((screen.getByRole("button", { name: "Move Capstone review earlier" }) as HTMLButtonElement).disabled).toBe(
+        true
+      );
+      expect((screen.getByRole("button", { name: "Move Capstone review later" }) as HTMLButtonElement).disabled).toBe(
+        true
+      );
       fireEvent.click(screen.getByRole("button", { name: "Move Review the gold set earlier" }));
+      // The payload covers every item of the phase exactly once, HELD included.
       await waitFor(() =>
-        expect(reorderMutate).toHaveBeenCalledWith({ cohortId: 1, phase: "BASIC", lessonIds: [10, 12, 11] })
+        expect(reorderMutate).toHaveBeenCalledWith({ cohortId: 1, phase: "BASIC", lessonIds: [10, 12, 11, 13] })
       );
     });
 

@@ -30,12 +30,14 @@ const getNavigationItems = (): NavigationItemType[] => [
     icon: "clock",
   },
   {
-    // Angel Academy course scheduling (YC, 30 Nov 2026: the course console
+    // Angel Academy course scheduling (requirement 41: the course console
     // must be reachable from the main cal.diy navigation).
     name: "course_console",
     href: "/course",
     icon: "users",
-    isCurrent: ({ pathname }) => pathname?.startsWith("/course") ?? false,
+    // Segment match: "/course" itself or anything under it, never a
+    // sibling like "/courses-x".
+    isCurrent: ({ pathname }) => pathname === "/course" || (pathname?.startsWith("/course/") ?? false),
   },
   {
     name: "apps",

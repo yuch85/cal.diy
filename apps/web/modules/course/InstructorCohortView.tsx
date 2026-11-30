@@ -220,8 +220,10 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
   // delivered sessions are anchors: they cannot be crossed or moved here
   // (a scheduled session needs cancel + re-propose; a delivered one is
   // history). Everything else can move and be deleted.
+  // Same tie-break as the server (sequence, position, id): an EVENT placed
+  // by midpoint has sequence != position, so the orders can differ.
   const courseItems = [...(d?.scheduled ?? []), ...(d?.unscheduled ?? [])].sort(
-    (a, b) => a.phase.localeCompare(b.phase) || a.sequence - b.sequence || a.lessonId - b.lessonId
+    (a, b) => a.phase.localeCompare(b.phase) || a.sequence - b.sequence || a.position - b.position || a.lessonId - b.lessonId
   );
   const itemsByPhase = (phase: Phase) => courseItems.filter((l) => l.phase === phase);
   const isMovable = (l: (typeof courseItems)[number]) => l.state === "UNSCHEDULED" || l.state === "CANCELLED";

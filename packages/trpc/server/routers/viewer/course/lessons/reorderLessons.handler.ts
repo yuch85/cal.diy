@@ -11,10 +11,11 @@ type Options = { ctx: { user: NonNullable<TrpcSessionUser> }; input: TReorderLes
 export type ReorderItem = {
   id: number;
   sequence: number;
+  position: number;
   status: "SCHEDULED" | "HELD" | "CANCELLED" | null;
 };
 
-export type ReorderPlan = { updates: { id: number; sequence: number }[] };
+export type ReorderPlan = { updates: { id: number; sequence: number; position: number }[] };
 
 export class ReorderError extends Error {
   code: "BAD_REQUEST" | "CONFLICT";
@@ -34,7 +35,10 @@ const isAnchor = (status: ReorderItem["status"]) => status === "SCHEDULED" || st
  * Unscheduled and cancelled items move freely in the slots between
  * anchors; only their sequence keys change, so the next proposal follows
  * the new order (assignSlots sorts by sequence) and nothing confirmed is
- * touched. Returns only the rows whose sequence actually changes.
+ * touched. Position (the displayed "<Phase> N." teaching index) is
+ * renumbered to the new order, so labels never go stale; anchors keep
+ * their index, so their position and label are unchanged. Returns only
+ * the rows whose sequence or position actually changes.
  */
 export function planReorder(current: ReorderItem[], desiredIds: number[]): ReorderPlan {
   const byId = new Map(current.map((i) => [i.id, i]));
@@ -74,7 +78,9 @@ export function planReorder(current: ReorderItem[], desiredIds: number[]): Reord
         lo === null && hi === null
           ? start + k
           : lo === null
-            ? (hi as number) - (count - k + 1)
+            ? (hi as number) > 0
+              ? ((hi as number) * k) / (count + 1)
+              : (hi as number) - (count - k + 1)
             : hi === null
               ? lo + k
               : lo + ((hi - lo) * k) / (count + 1);
@@ -107,9 +113,9 @@ export function planReorder(current: ReorderItem[], desiredIds: number[]): Reord
     }
   }
   const updates = desired
-    .map((item, i) => ({ id: item.id, from: item.sequence, to: sequences[i] }))
-    .filter((u) => u.from !== u.to)
-    .map(({ id, to }) => ({ id, sequence: to }));
+    .map((item, i) => ({ id: item.id, fromSeq: item.sequence, toSeq: sequences[i], fromPos: item.position, toPos: i + 1 }))
+    .filter((u) => u.fromSeq !== u.toSeq || u.fromPos !== u.toPos)
+    .map(({ id, toSeq, toPos }) => ({ id, sequence: toSeq, position: toPos }));
   return { updates };
 }
 
@@ -121,15 +127,29 @@ export const reorderLessonsHandler = async ({ ctx, input }: Options) => {
         const items = await tx.courseLesson.findMany({
           where: { cohortId: input.cohortId, phase: input.phase },
           orderBy: [{ sequence: "asc" }, { position: "asc" }, { id: "asc" }],
-          select: { id: true, sequence: true, assignment: { select: { status: true } } },
+          select: { id: true, sequence: true, position: true, assignment: { select: { status: true } } },
         });
         if (items.length === 0) throw new TRPCError({ code: "NOT_FOUND", message: "No items in this phase" });
         const plan = planReorder(
-          items.map((i) => ({ id: i.id, sequence: i.sequence, status: i.assignment?.status ?? null })),
+          items.map((i) => ({
+            id: i.id,
+            sequence: i.sequence,
+            position: i.position,
+            status: i.assignment?.status ?? null,
+          })),
           input.lessonIds
         );
+        // Two-phase write: (cohortId, phase, position) is unique, so
+        // positions move to negative temporaries first, then to finals;
+        // sequence is not unique-indexed and takes its final value at once.
         for (const u of plan.updates) {
-          await tx.courseLesson.update({ where: { id: u.id }, data: { sequence: u.sequence } });
+          await tx.courseLesson.update({
+            where: { id: u.id },
+            data: { sequence: u.sequence, position: -u.id },
+          });
+        }
+        for (const u of plan.updates) {
+          await tx.courseLesson.update({ where: { id: u.id }, data: { position: u.position } });
         }
         return { reordered: plan.updates.length };
       },
