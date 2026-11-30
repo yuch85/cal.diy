@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { trpc } from "app/_trpc/trpc";
 
+import { MonthCalendar } from "./MonthCalendar";
 import styles from "./course-ink.module.css";
 
 type Phase = "BASIC" | "ADVANCED";
@@ -35,12 +36,14 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
   const setAssignmentStatus = trpc.viewer.course.lessons.setAssignmentStatus.useMutation();
   const createLesson = trpc.viewer.course.lessons.create.useMutation();
   const updateLesson = trpc.viewer.course.lessons.update.useMutation();
+  const setMine = trpc.viewer.course.availability.setMine.useMutation();
   const linkList = trpc.viewer.course.links.list.useQuery({ cohortId });
   const issueLink = trpc.viewer.course.links.issue.useMutation();
   const revokeLink = trpc.viewer.course.links.revoke.useMutation();
 
   const [offeredDraft, setOfferedDraft] = useState<Partial<Record<Phase, string>>>({});
   const [proposed, setProposed] = useState<ProposedSet | null>(null);
+  const [myMarkDraft, setMyMarkDraft] = useState<Partial<Record<Phase, Set<string>>>>({});
   const [message, setMessage] = useState<string | null>(null);
   const [newName, setNewName] = useState("");
   const [newEmail, setNewEmail] = useState("");
@@ -99,6 +102,36 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
     try {
       await setOfferedDates.mutateAsync({ cohortId, phase, dates });
       setMessage(`${PHASE_LABEL[phase]}: offered dates saved (${dates.length}).`);
+      await dashboard.refetch();
+    } catch (e) {
+      fail(e);
+    }
+  };
+
+  const myMarksFor = (phase: Phase): Set<string> =>
+    myMarkDraft[phase] ?? new Set((d?.marking.myMarks?.[phase] ?? []).map((m) => `${m.date}#${m.slot}`));
+
+  const toggleMine = (phase: Phase, date: string, slot: "AM" | "PM") => {
+    const next = new Set(myMarksFor(phase));
+    const key = `${date}#${slot}`;
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    setMyMarkDraft((prev) => ({ ...prev, [phase]: next }));
+  };
+
+  const saveMine = async (phase: Phase) => {
+    setMessage(null);
+    try {
+      const marks = Array.from(myMarksFor(phase)).map((k) => {
+        const [date, slot] = k.split("#");
+        return { date, slot: slot as "AM" | "PM" };
+      });
+      await setMine.mutateAsync({ cohortId, phase, marks });
+      setMyMarkDraft((prev) => {
+        const { [phase]: _drop, ...rest } = prev;
+        return rest;
+      });
+      setMessage(`${PHASE_LABEL[phase]}: your availability saved (${marks.length}).`);
       await dashboard.refetch();
     } catch (e) {
       fail(e);
@@ -505,6 +538,31 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
                 </button>
                 <button className={styles.ghost} disabled={requestReschedule.isPending} onClick={() => reschedule(phase)}>
                   Request reschedule (re-poll)
+                </button>
+              </div>
+
+              <h3 className={styles.sectionTitle} style={{ fontSize: "1rem", marginTop: 16 }}>
+                Your availability
+              </h3>
+              <p className={styles.muted}>
+                You are a required attendee, so a proposal only uses days you mark here too. Re-polling clears your marks
+                with everyone else&apos;s.
+              </p>
+              {offered.length === 0 ? (
+                <p className={styles.muted}>Set offered dates first.</p>
+              ) : (
+                <MonthCalendar
+                  dates={offered}
+                  marks={myMarksFor(phase)}
+                  onToggle={(date, slot) => toggleMine(phase, date, slot)}
+                />
+              )}
+              <div className={styles.actions}>
+                <button
+                  className={styles.ghost}
+                  disabled={setMine.isPending || offered.length === 0}
+                  onClick={() => saveMine(phase)}>
+                  Save my availability
                 </button>
               </div>
 

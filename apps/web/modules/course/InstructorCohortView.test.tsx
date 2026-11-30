@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const useQuery = vi.fn();
+const setMineMutate = vi.fn();
 const participantsQuery = vi.fn();
 const setOfferedMutate = vi.fn();
 const proposeMutate = vi.fn();
@@ -32,6 +33,9 @@ vi.mock("app/_trpc/trpc", () => ({
           list: { useQuery: (...args: unknown[]) => linksListQuery(...args) },
           issue: { useMutation: () => ({ mutateAsync: issueMutate, isPending: false }) },
           revoke: { useMutation: () => ({ mutateAsync: revokeMutate, isPending: false }) },
+        },
+        availability: {
+          setMine: { useMutation: () => ({ mutateAsync: setMineMutate, isPending: false }) },
         },
         rounds: {
           proposeSchedule: { useMutation: () => ({ mutateAsync: proposeMutate, isPending: false }) },
@@ -191,6 +195,58 @@ describe("InstructorCohortView", () => {
     expect(screen.queryByRole("button", { name: "Confirm this exact set" })).toBeNull();
     expect(screen.queryByText(/Proposed set - review before confirming/)).toBeNull();
     expect(confirmMutate).not.toHaveBeenCalled();
+  });
+
+  it("lets the instructor mark AM/PM on the offered dates and saves them with setMine", async () => {
+    useQuery.mockReturnValue({ isPending: false, data: dashboardData, error: null, refetch: vi.fn() });
+    setMineMutate.mockReset();
+    setMineMutate.mockResolvedValue({});
+    render(<InstructorCohortView cohortId={1} />);
+    const am = screen.getByRole("button", { name: /2027-01-05 morning/ });
+    const pm = screen.getByRole("button", { name: /2027-01-06 afternoon/ });
+    expect(am.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(am);
+    fireEvent.click(pm);
+    expect(am.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Save my availability" }));
+    await waitFor(() => expect(setMineMutate).toHaveBeenCalledTimes(1));
+    const arg = setMineMutate.mock.calls[0][0];
+    expect(arg.cohortId).toBe(1);
+    expect(arg.phase).toBe("BASIC");
+    expect([...arg.marks].sort((a: { date: string }, b: { date: string }) => a.date.localeCompare(b.date))).toEqual([
+      { date: "2027-01-05", slot: "AM" },
+      { date: "2027-01-06", slot: "PM" },
+    ]);
+  });
+
+  it("shows the instructor's saved marks as pressed and clears one on a second tap", async () => {
+    useQuery.mockReturnValue({
+      isPending: false,
+      data: { ...dashboardData, marking: { ...dashboardData.marking, myMarks: { BASIC: [{ date: "2027-01-05", slot: "PM" }], ADVANCED: [] } } },
+      error: null,
+      refetch: vi.fn(),
+    });
+    setMineMutate.mockReset();
+    setMineMutate.mockResolvedValue({});
+    render(<InstructorCohortView cohortId={1} />);
+    const pm = screen.getByRole("button", { name: /2027-01-05 afternoon/ });
+    expect(pm.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(pm);
+    expect(pm.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(screen.getByRole("button", { name: "Save my availability" }));
+    await waitFor(() => expect(setMineMutate).toHaveBeenCalledWith({ cohortId: 1, phase: "BASIC", marks: [] }));
+  });
+
+  it("offers no instructor grid until offered dates exist", () => {
+    useQuery.mockReturnValue({
+      isPending: false,
+      data: { ...dashboardData, marking: { ...dashboardData.marking, datesByPhase: { BASIC: [], ADVANCED: [] } } },
+      error: null,
+      refetch: vi.fn(),
+    });
+    render(<InstructorCohortView cohortId={1} />);
+    expect(screen.getByText("Set offered dates first.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /morning/ })).toBeNull();
   });
 
   it("lists the roster with email states; edit is offered only for account-less participants", async () => {
