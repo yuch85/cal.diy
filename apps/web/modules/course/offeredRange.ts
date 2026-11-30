@@ -44,10 +44,15 @@ export function expandWorkingDays(start: string, end: string, today: string, exi
     else if (isSingaporePublicHoliday(d)) r.holidays++;
     else r.weekends++;
   }
-  let dates = Array.from(out).sort();
+  const dates = Array.from(out).sort();
   if (dates.length > MAX_OFFERED_DATES) {
-    r.overCap = dates.length - MAX_OFFERED_DATES;
-    dates = dates.slice(0, MAX_OFFERED_DATES);
+    // Never drop dates silently: refuse and leave the list as it was.
+    return {
+      ...empty,
+      dates: [...existing],
+      overCap: dates.length - MAX_OFFERED_DATES,
+      error: `That would make ${dates.length} dates, over the ${MAX_OFFERED_DATES} limit. Nothing was changed; use a shorter range.`,
+    };
   }
   r.dates = dates;
   return r;

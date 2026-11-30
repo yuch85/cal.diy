@@ -29,10 +29,11 @@ describe("expandWorkingDays", () => {
     expect(expandWorkingDays("2026-12-05", "2026-12-01", "2026-11-30", ["2026-12-01"]).error).toMatch(/before/);
     expect(expandWorkingDays("", "2026-12-01", "2026-11-30", ["2026-12-01"]).dates).toEqual(["2026-12-01"]);
   });
-  it("caps at 200 and says so", () => {
-    const r = expandWorkingDays("2026-12-01", "2027-12-31", "2026-11-30", []);
-    expect(r.dates.length).toBe(200);
+  it("over the 200 limit: refuses and keeps every existing date", () => {
+    const existing = ["2028-03-01", "2026-12-01"];
+    const r = expandWorkingDays("2026-12-01", "2027-12-31", "2026-11-30", existing);
+    expect(r.error).toMatch(/over the 200 limit/);
+    expect(r.dates).toEqual(existing);
     expect(r.overCap).toBeGreaterThan(0);
-    expect(describeRange(r)).toMatch(/over the 200 limit/);
   });
 });
