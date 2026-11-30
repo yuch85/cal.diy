@@ -181,6 +181,18 @@ describe("InstructorCohortView", () => {
     );
   });
 
+  it("does not offer to confirm an empty proposal; says there is nothing to schedule", async () => {
+    useQuery.mockReturnValue({ isPending: false, data: dashboardData, error: null, refetch: vi.fn() });
+    confirmMutate.mockClear();
+    proposeMutate.mockResolvedValue({ revision: 1, proposalHash: "empty", proposal: [] });
+    render(<InstructorCohortView cohortId={1} />);
+    fireEvent.click(screen.getByRole("button", { name: "Propose schedule" }));
+    await waitFor(() => screen.getByText(/nothing to schedule/i));
+    expect(screen.queryByRole("button", { name: "Confirm this exact set" })).toBeNull();
+    expect(screen.queryByText(/Proposed set - review before confirming/)).toBeNull();
+    expect(confirmMutate).not.toHaveBeenCalled();
+  });
+
   it("lists the roster with email states; edit is offered only for account-less participants", async () => {
     useQuery.mockReturnValue({ isPending: false, data: dashboardData, error: null, refetch: vi.fn() });
     render(<InstructorCohortView cohortId={1} />);
