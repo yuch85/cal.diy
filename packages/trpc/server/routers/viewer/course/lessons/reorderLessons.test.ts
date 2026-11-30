@@ -101,13 +101,16 @@ describe("planReorder", () => {
       { id: 4, sequence: 3, position: 4, status: null },
     ];
     const plan = planReorder(cur, [3, 2, 1, 4]);
-    const seq = new Map(plan.updates.map((u) => [u.id, u.sequence]));
-    const first = seq.get(3) as number;
+    // planReorder omits rows whose sequence and position are unchanged
+    // (id 4 keeps slot 4 here), so assert on the effective sequences
+    const all = new Map(cur.map((i) => [i.id, i.sequence]));
+    for (const u of plan.updates) all.set(u.id, u.sequence);
+    const first = all.get(3) as number;
     expect(first).toBeGreaterThan(0);
     expect(first).toBeLessThan(1);
     // and the run after the anchor stays increasing
-    expect(seq.get(1) as number).toBeGreaterThan(1);
-    expect(seq.get(4) as number).toBeGreaterThan(seq.get(1) as number);
+    expect(all.get(1) as number).toBeGreaterThan(1);
+    expect(all.get(4) as number).toBeGreaterThan(all.get(1) as number);
   });
 });
 
