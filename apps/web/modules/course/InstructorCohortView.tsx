@@ -31,6 +31,7 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
   const updateParticipant = trpc.viewer.course.cohorts.updateParticipant.useMutation();
   const setMeetingUrls = trpc.viewer.course.lessons.setMeetingUrls.useMutation();
   const setOfferedDates = trpc.viewer.course.cohorts.setOfferedDates.useMutation();
+  const openPhase = trpc.viewer.course.cohorts.openPhase.useMutation();
   const proposeSchedule = trpc.viewer.course.rounds.proposeSchedule.useMutation();
   const confirmSchedule = trpc.viewer.course.rounds.confirmSchedule.useMutation();
   const requestReschedule = trpc.viewer.course.rounds.requestReschedule.useMutation();
@@ -94,6 +95,27 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
   const phases: Phase[] = ["BASIC", "ADVANCED"];
 
   const fail = (e: unknown) => setMessage(e instanceof Error ? e.message : "Action failed");
+
+  // Opening a phase releases every session in it for availability collection
+  // as one batch. It books nothing by itself; lessons still lock individually
+  // afterwards. The server mutation is idempotent, so retries are safe.
+  const openPhaseFor = async (phase: Phase) => {
+    setMessage(null);
+    const label = PHASE_LABEL[phase];
+    if (
+      !window.confirm(
+        `Open the ${label} now? Every session in it is released for availability collection. Nothing is booked by this.`
+      )
+    )
+      return;
+    try {
+      await openPhase.mutateAsync({ cohortId, phase });
+      setMessage(`${label} opened. Participants can now mark availability for it.`);
+      await dashboard.refetch();
+    } catch (e) {
+      fail(e);
+    }
+  };
 
   const saveOffered = async (phase: Phase) => {
     setMessage(null);
@@ -602,7 +624,26 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
 
         {phases.map((phase) => {
           const attention = d.attention.find((a) => a.phase === phase);
-          if (!attention?.open) return null;
+          if (!attention?.open) {
+            return (
+              <section className={styles.section} key={phase}>
+                <h2 className={styles.sectionTitle}>{PHASE_LABEL[phase]}</h2>
+                <hr className={styles.hairline} />
+                <p className={styles.muted}>
+                  This phase is not open yet. Opening it releases every {PHASE_LABEL[phase]} session for
+                  availability collection, so participants can mark their days. Opening does not book anything.
+                </p>
+                <div className={styles.actions}>
+                  <button
+                    className={styles.primary}
+                    disabled={openPhase.isPending}
+                    onClick={() => openPhaseFor(phase)}>
+                    Open {PHASE_LABEL[phase]}
+                  </button>
+                </div>
+              </section>
+            );
+          }
           const offered = d.marking.datesByPhase[phase];
           return (
             <section className={styles.section} key={phase}>

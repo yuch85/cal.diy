@@ -5,6 +5,7 @@ const useQuery = vi.fn();
 const setMineMutate = vi.fn();
 const participantsQuery = vi.fn();
 const setOfferedMutate = vi.fn();
+const openPhaseMutate = vi.fn();
 const proposeMutate = vi.fn();
 const confirmMutate = vi.fn();
 const meetingUrlMutate = vi.fn();
@@ -30,6 +31,7 @@ vi.mock("app/_trpc/trpc", () => ({
           addParticipants: { useMutation: () => ({ mutateAsync: addParticipantsMutate, isPending: false }) },
           updateParticipant: { useMutation: () => ({ mutateAsync: updateParticipantMutate, isPending: false }) },
           setOfferedDates: { useMutation: () => ({ mutateAsync: setOfferedMutate, isPending: false }) },
+          openPhase: { useMutation: () => ({ mutateAsync: openPhaseMutate, isPending: false }) },
         },
         links: {
           list: { useQuery: (...args: unknown[]) => linksListQuery(...args) },
@@ -478,6 +480,21 @@ describe("InstructorCohortView", () => {
       await waitFor(() =>
         expect(reorderMutate).toHaveBeenCalledWith({ cohortId: 1, phase: "BASIC", lessonIds: [10, 12, 11, 13] })
       );
+    });
+
+    it("offers to open a closed phase only, and opens it after the confirm dialog", async () => {
+      openPhaseMutate.mockClear();
+      const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
+      render(<InstructorCohortView cohortId={1} />);
+      // The fixture opens BASIC only: Advanced gets the Open control, Basic does not.
+      const openButton = screen.getByRole("button", { name: "Open Advanced Phase" });
+      expect(screen.queryByRole("button", { name: "Open Basic Phase" })).toBeNull();
+      fireEvent.click(openButton);
+      expect(openPhaseMutate).not.toHaveBeenCalled();
+      confirmSpy.mockReturnValue(true);
+      fireEvent.click(openButton);
+      await waitFor(() => expect(openPhaseMutate).toHaveBeenCalledWith({ cohortId: 1, phase: "ADVANCED" }));
+      confirmSpy.mockRestore();
     });
 
     it("names the real session in the proposal preview, not a bare lesson id", async () => {
