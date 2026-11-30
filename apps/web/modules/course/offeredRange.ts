@@ -37,12 +37,16 @@ export function expandWorkingDays(start: string, end: string, today: string, exi
   const out = new Set(existing);
   const r = { ...empty };
   let guard = 0;
-  for (let d = start; d <= end && guard < 800; d = nextDay(d), guard++) {
+  let d = start;
+  for (; d <= end && guard < 800; d = nextDay(d), guard++) {
     if (d < today) r.past++;
     else if (!isHolidayListCovered(d)) r.uncovered++;
     else if (isWorkingDay(d)) out.add(d);
     else if (isSingaporePublicHoliday(d)) r.holidays++;
     else r.weekends++;
+  }
+  if (d <= end) {
+    return { ...empty, dates: [...existing], error: "That range is longer than 800 days. Nothing was changed; use a shorter range." };
   }
   const dates = Array.from(out).sort();
   if (dates.length > MAX_OFFERED_DATES) {
