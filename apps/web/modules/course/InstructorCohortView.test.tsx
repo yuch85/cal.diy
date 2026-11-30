@@ -467,13 +467,12 @@ describe("InstructorCohortView", () => {
       expect((screen.getByRole("button", { name: "Move Direct Claude Code earlier" }) as HTMLButtonElement).disabled).toBe(
         true
       );
-      // A delivered (HELD) row is an anchor too: no edit, no delete, no moves.
-      expect((screen.getByRole("button", { name: "Move Capstone review earlier" }) as HTMLButtonElement).disabled).toBe(
-        true
-      );
-      expect((screen.getByRole("button", { name: "Move Capstone review later" }) as HTMLButtonElement).disabled).toBe(
-        true
-      );
+      // A delivered (HELD) row is an anchor too: no edit, no delete, no moves -
+      // it renders no action controls at all, so there is nothing to press.
+      expect(screen.queryByRole("button", { name: "Move Capstone review earlier" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Move Capstone review later" })).toBeNull();
+      const capstoneRow = screen.getByText("Basic Phase 4. Capstone review").closest("div") as HTMLElement;
+      expect(within(capstoneRow).queryAllByRole("button")).toHaveLength(0);
       fireEvent.click(screen.getByRole("button", { name: "Move Review the gold set earlier" }));
       // The payload covers every item of the phase exactly once, HELD included.
       await waitFor(() =>
