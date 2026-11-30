@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const useQuery = vi.fn();
@@ -12,6 +12,10 @@ const rescheduleMutate = vi.fn();
 const addParticipantsMutate = vi.fn();
 const updateParticipantMutate = vi.fn();
 const createMutate = vi.fn();
+const updateLessonMutate = vi.fn();
+const linksListQuery = vi.fn();
+const issueMutate = vi.fn();
+const revokeMutate = vi.fn();
 
 vi.mock("app/_trpc/trpc", () => ({
   trpc: {
@@ -24,6 +28,11 @@ vi.mock("app/_trpc/trpc", () => ({
           updateParticipant: { useMutation: () => ({ mutateAsync: updateParticipantMutate, isPending: false }) },
           setOfferedDates: { useMutation: () => ({ mutateAsync: setOfferedMutate, isPending: false }) },
         },
+        links: {
+          list: { useQuery: (...args: unknown[]) => linksListQuery(...args) },
+          issue: { useMutation: () => ({ mutateAsync: issueMutate, isPending: false }) },
+          revoke: { useMutation: () => ({ mutateAsync: revokeMutate, isPending: false }) },
+        },
         rounds: {
           proposeSchedule: { useMutation: () => ({ mutateAsync: proposeMutate, isPending: false }) },
           confirmSchedule: { useMutation: () => ({ mutateAsync: confirmMutate, isPending: false }) },
@@ -33,6 +42,7 @@ vi.mock("app/_trpc/trpc", () => ({
           setAssignmentStatus: { useMutation: () => ({ mutateAsync: statusMutate, isPending: false }) },
           setMeetingUrls: { useMutation: () => ({ mutateAsync: meetingUrlMutate, isPending: false }) },
           create: { useMutation: () => ({ mutateAsync: createMutate, isPending: false }) },
+          update: { useMutation: () => ({ mutateAsync: updateLessonMutate, isPending: false }) },
         },
       },
     },
@@ -113,6 +123,7 @@ const participantsData = {
 describe("InstructorCohortView", () => {
   beforeEach(() => {
     participantsQuery.mockReturnValue({ isPending: false, data: participantsData, error: null, refetch: vi.fn() });
+    linksListQuery.mockReturnValue({ data: [], refetch: vi.fn() });
   });
   afterEach(() => {
     cleanup();
@@ -176,13 +187,15 @@ describe("InstructorCohortView", () => {
     expect(screen.getByText("Confirmed by participant")).toBeTruthy();
     expect(screen.getByText(/no email/)).toBeTruthy();
     // Instructor row is account-linked: no edit. Alice and Bob get one each.
-    expect(screen.getAllByRole("button", { name: "Edit" })).toHaveLength(2);
+    const roster = within(screen.getByRole("heading", { name: "Participants" }).closest("section") as HTMLElement);
+    expect(roster.getAllByRole("button", { name: "Edit" })).toHaveLength(2);
   });
 
   it("edits a participant's details through updateParticipant", async () => {
     useQuery.mockReturnValue({ isPending: false, data: dashboardData, error: null, refetch: vi.fn() });
     render(<InstructorCohortView cohortId={1} />);
-    fireEvent.click(screen.getAllByRole("button", { name: "Edit" })[0]); // Alice
+    const roster = within(screen.getByRole("heading", { name: "Participants" }).closest("section") as HTMLElement);
+    fireEvent.click(roster.getAllByRole("button", { name: "Edit" })[0]); // Alice
     const emailInput = screen.getByDisplayValue("alice@example.com");
     fireEvent.change(emailInput, { target: { value: "alice-new@example.com" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -254,5 +267,52 @@ describe("InstructorCohortView", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Set link" }));
     await waitFor(() => expect(screen.getByText(/not a valid link/)).toBeTruthy());
+  });
+
+  describe("personal links", () => {
+    beforeEach(() => {
+      useQuery.mockReturnValue({ isPending: false, data: dashboardData, error: null, refetch: vi.fn() });
+    });
+
+    it("issues one participant's link, shows it once with a Copy button, and says nothing was emailed", async () => {
+      issueMutate.mockResolvedValue({
+        issued: [{ membershipId: 55, displayName: "Alice", role: "STUDENT", token: "tok123" }],
+        alreadyActive: [],
+      });
+      render(<InstructorCohortView cohortId={1} />);
+      fireEvent.click(screen.getAllByRole("button", { name: "Get personal link" })[0]);
+      await waitFor(() => expect(issueMutate).toHaveBeenCalledWith({ cohortId: 1, membershipId: 55 }));
+      const field = (await screen.findByLabelText("Personal link")) as HTMLInputElement;
+      expect(field.value).toBe(`${window.location.origin}/course/join/tok123`);
+      expect(screen.getByText(/Nothing was emailed/)).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Copy link" })).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Hide" }));
+      expect(screen.queryByLabelText("Personal link")).toBeNull();
+    });
+
+    it("replace asks first, then sends replace:true", async () => {
+      linksListQuery.mockReturnValue({
+        data: [{ membershipId: 55, links: [{ linkId: 9, status: "active" }] }],
+        refetch: vi.fn(),
+      });
+      issueMutate.mockResolvedValue({ issued: [{ membershipId: 55, displayName: "Alice", role: "STUDENT", token: "t2" }], alreadyActive: [] });
+      render(<InstructorCohortView cohortId={1} />);
+      fireEvent.click(screen.getByRole("button", { name: "Replace link" }));
+      expect(issueMutate).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: /Yes, replace/ }));
+      await waitFor(() => expect(issueMutate).toHaveBeenCalledWith({ cohortId: 1, membershipId: 55, replace: true }));
+    });
+
+    it("revoke calls revoke for the active link only", async () => {
+      linksListQuery.mockReturnValue({
+        data: [{ membershipId: 55, links: [{ linkId: 9, status: "active" }, { linkId: 8, status: "revoked" }] }],
+        refetch: vi.fn(),
+      });
+      revokeMutate.mockResolvedValue({});
+      render(<InstructorCohortView cohortId={1} />);
+      fireEvent.click(screen.getByRole("button", { name: "Revoke link" }));
+      await waitFor(() => expect(revokeMutate).toHaveBeenCalledTimes(1));
+      expect(revokeMutate).toHaveBeenCalledWith({ linkId: 9 });
+    });
   });
 });

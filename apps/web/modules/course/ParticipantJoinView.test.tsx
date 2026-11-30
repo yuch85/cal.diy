@@ -79,13 +79,12 @@ describe("mount + interaction proof", () => {
     useQuery.mockReturnValue({ isPending: false, data: dashboardData, error: null, refetch: vi.fn() });
     render(<ParticipantJoinView token="tok" />);
     // Mount effect: the stored Jan 5 AM mark renders as pressed.
-    const pressed = await screen.findAllByRole("button", { name: "Available" });
-    expect(pressed.length).toBe(1);
-    expect(pressed[0].getAttribute("aria-pressed")).toBe("true");
+    const am = await screen.findByRole("button", { name: /^2027-01-05 morning/ });
+    expect(am.getAttribute("aria-pressed")).toBe("true");
     // Toggle an unmarked cell on and save: the exact mark set goes to the API.
-    const row = screen.getByText("Tue, 5 Jan").parentElement!;
-    const cells = Array.from(row.querySelectorAll("button"));
-    fireEvent.click(cells[1]); // Jan 5 PM
+    const pm = screen.getByRole("button", { name: /^2027-01-05 afternoon/ });
+    expect(pm.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(pm);
     fireEvent.click(screen.getByRole("button", { name: "Save availability" }));
     await waitFor(() =>
       expect(setAvailabilityMutate).toHaveBeenCalledWith({
@@ -159,8 +158,7 @@ describe("ParticipantJoinView", () => {
     useQuery.mockReturnValue({ isPending: false, data: dashboardData, error: null, refetch: vi.fn() });
     render(<ParticipantJoinView token="tok" />);
     // 2027-01-05 AM starts marked (from myMarks); toggle PM on 2027-01-05 on.
-    const rows = screen.getAllByRole("button", { name: "-" });
-    fireEvent.click(rows[0]); // first unmarked slot = 2027-01-05 PM
+    fireEvent.click(screen.getByRole("button", { name: /^2027-01-05 afternoon/ }));
     fireEvent.click(screen.getByRole("button", { name: "Save availability" }));
     await waitFor(() => expect(setAvailabilityMutate).toHaveBeenCalled());
     expect(setAvailabilityMutate).toHaveBeenCalledWith({
