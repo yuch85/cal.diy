@@ -1061,6 +1061,167 @@
         }
       }
     },
+    "/api/course-agent/lessons.delete": {
+      "post": {
+        "operationId": "lessons.delete",
+        "security": [
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result envelope; the procedure output is under result.data.json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "json": {},
+                            "meta": {
+                              "type": "object",
+                              "description": "superjson type hints (Dates etc.), optional"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, malformed, unknown, expired or revoked API key"
+          },
+          "403": {
+            "description": "Authenticated, but not an instructor of that cohort"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "json"
+                ],
+                "properties": {
+                  "json": {
+                    "type": "object",
+                    "properties": {
+                      "lessonId": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "lessonId"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/course-agent/lessons.reorder": {
+      "post": {
+        "operationId": "lessons.reorder",
+        "security": [
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result envelope; the procedure output is under result.data.json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "json": {},
+                            "meta": {
+                              "type": "object",
+                              "description": "superjson type hints (Dates etc.), optional"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, malformed, unknown, expired or revoked API key"
+          },
+          "403": {
+            "description": "Authenticated, but not an instructor of that cohort"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "json"
+                ],
+                "properties": {
+                  "json": {
+                    "type": "object",
+                    "properties": {
+                      "cohortId": {
+                        "type": "integer"
+                      },
+                      "phase": {
+                        "type": "string",
+                        "enum": [
+                          "BASIC",
+                          "ADVANCED"
+                        ]
+                      },
+                      "lessonIds": {
+                        "type": "array",
+                        "items": {
+                          "type": "integer"
+                        },
+                        "minItems": 1,
+                        "maxItems": 200
+                      }
+                    },
+                    "required": [
+                      "cohortId",
+                      "phase",
+                      "lessonIds"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/course-agent/lessons.setAssignmentStatus": {
       "post": {
         "operationId": "lessons.setAssignmentStatus",
