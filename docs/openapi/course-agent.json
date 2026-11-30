@@ -1454,6 +1454,12 @@
                       "expiresAt": {
                         "type": "string",
                         "format": "date-time"
+                      },
+                      "membershipId": {
+                        "type": "integer"
+                      },
+                      "replace": {
+                        "type": "boolean"
                       }
                     },
                     "required": [

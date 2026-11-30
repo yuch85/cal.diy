@@ -35,6 +35,9 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
   const setAssignmentStatus = trpc.viewer.course.lessons.setAssignmentStatus.useMutation();
   const createLesson = trpc.viewer.course.lessons.create.useMutation();
   const updateLesson = trpc.viewer.course.lessons.update.useMutation();
+  const linkList = trpc.viewer.course.links.list.useQuery({ cohortId });
+  const issueLink = trpc.viewer.course.links.issue.useMutation();
+  const revokeLink = trpc.viewer.course.links.revoke.useMutation();
 
   const [offeredDraft, setOfferedDraft] = useState<Partial<Record<Phase, string>>>({});
   const [proposed, setProposed] = useState<ProposedSet | null>(null);
@@ -51,6 +54,10 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
   const [evMode, setEvMode] = useState<"EITHER" | "PHYSICAL_ONLY" | "ONLINE_ONLY">("EITHER");
   const [evAudience, setEvAudience] = useState(false);
   const [lessonEdit, setLessonEdit] = useState<{ id: number; title: string; length: string } | null>(null);
+  // A freshly issued personal link is held only in this component's state
+  // (never stored, never logged); navigating away or hiding it loses it.
+  const [shownLink, setShownLink] = useState<{ membershipId: number; url: string } | null>(null);
+  const [confirmReplace, setConfirmReplace] = useState<number | null>(null);
   const [editing, setEditing] = useState<{ id: number; name: string; email: string } | null>(null);
 
   if (dashboard.isPending) {
@@ -164,13 +171,56 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
       setMessage(
         r.existing.length > 0
           ? `${newName.trim()} is already a participant - existing entry kept.`
-          : `${newName.trim()} added. Hand them their personal link from the links list.`
+          : `${newName.trim()} added. Use Get personal link next to their name to hand them their link.`
       );
       setNewName("");
       setNewEmail("");
       await participants.refetch();
     } catch (e) {
       fail(e);
+    }
+  };
+
+  const activeLinksFor = (membershipId: number) =>
+    (linkList.data?.find((l) => l.membershipId === membershipId)?.links ?? []).filter((l) => l.status === "active");
+
+  const getLink = async (membershipId: number, replace: boolean) => {
+    setMessage(null);
+    setConfirmReplace(null);
+    try {
+      const r = await issueLink.mutateAsync({ cohortId, membershipId, ...(replace ? { replace: true } : {}) });
+      const issued = r.issued[0];
+      if (issued) {
+        setShownLink({ membershipId, url: `${window.location.origin}/course/join/${issued.token}` });
+        setMessage("Link created. It is shown once, below. Nothing was emailed. Copy it and hand it over yourself.");
+      } else {
+        setMessage("That participant already has an active link. Use Replace link to issue a new one.");
+      }
+      await linkList.refetch();
+    } catch (e) {
+      fail(e);
+    }
+  };
+
+  const revokeActive = async (membershipId: number) => {
+    setMessage(null);
+    try {
+      for (const l of activeLinksFor(membershipId)) await revokeLink.mutateAsync({ linkId: l.linkId });
+      if (shownLink?.membershipId === membershipId) setShownLink(null);
+      setMessage("Link revoked. The old link no longer opens anything.");
+      await linkList.refetch();
+    } catch (e) {
+      fail(e);
+    }
+  };
+
+  const copyShown = async () => {
+    if (!shownLink) return;
+    try {
+      await navigator.clipboard.writeText(shownLink.url);
+      setMessage("Link copied.");
+    } catch {
+      setMessage("Could not copy automatically. Select the link and copy it.");
     }
   };
 
@@ -522,8 +572,65 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
                         Edit
                       </button>
                     )}
+                    {p.role !== "INSTRUCTOR" &&
+                      (() => {
+                        const active = activeLinksFor(p.membershipId).length > 0;
+                        return (
+                          <>
+                            {active && <span className={styles.tag}>Link active</span>}
+                            {confirmReplace === p.membershipId ? (
+                              <button
+                                className={styles.primary}
+                                style={{ minHeight: 44 }}
+                                disabled={issueLink.isPending}
+                                onClick={() => getLink(p.membershipId, true)}>
+                                Yes, replace (old link stops)
+                              </button>
+                            ) : (
+                              <button
+                                className={styles.ghost}
+                                style={{ minHeight: 44 }}
+                                disabled={issueLink.isPending}
+                                onClick={() => (active ? setConfirmReplace(p.membershipId) : getLink(p.membershipId, false))}>
+                                {active ? "Replace link" : "Get personal link"}
+                              </button>
+                            )}
+                            {active && (
+                              <button
+                                className={styles.ghost}
+                                style={{ minHeight: 44 }}
+                                disabled={revokeLink.isPending}
+                                onClick={() => revokeActive(p.membershipId)}>
+                                Revoke link
+                              </button>
+                            )}
+                          </>
+                        );
+                      })()}
                   </span>
                 </>
+              )}
+              {shownLink?.membershipId === p.membershipId && (
+                <div role="group" aria-label="New personal link">
+                  <p className={styles.muted}>
+                    Shown once. It is not stored and not emailed. Anyone with it can act as {p.displayName}.
+                  </p>
+                  <input
+                    className={styles.linkInput}
+                    readOnly
+                    aria-label="Personal link"
+                    value={shownLink.url}
+                    onFocus={(e) => e.currentTarget.select()}
+                  />
+                  <span className={styles.actions}>
+                    <button className={styles.primary} style={{ minHeight: 44 }} onClick={copyShown}>
+                      Copy link
+                    </button>
+                    <button className={styles.ghost} style={{ minHeight: 44 }} onClick={() => setShownLink(null)}>
+                      Hide
+                    </button>
+                  </span>
+                </div>
               )}
             </div>
           ))}
