@@ -109,6 +109,13 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
     setMessage(null);
     try {
       const r = await proposeSchedule.mutateAsync({ cohortId, phase });
+      if (r.proposal.length === 0) {
+        setProposed(null);
+        setMessage(
+          `${PHASE_LABEL[phase]}: nothing to schedule. Every lesson is already scheduled, held or delivered, or cancelled and not yet restored.`
+        );
+        return;
+      }
       setProposed({ phase, hash: r.proposalHash, slots: r.proposal });
     } catch (e) {
       fail(e);
