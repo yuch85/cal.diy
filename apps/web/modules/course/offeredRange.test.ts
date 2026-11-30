@@ -36,4 +36,9 @@ describe("expandWorkingDays", () => {
     expect(r.dates).toEqual(existing);
     expect(r.overCap).toBeGreaterThan(0);
   });
+  it("rejects a range beyond 800 days instead of truncating, and keeps the list", () => {
+    const r = expandWorkingDays("2026-12-01", "2030-12-31", "2026-11-30", ["2026-12-01"]);
+    expect(r.error).toMatch(/longer than 800 days/);
+    expect(r.dates).toEqual(["2026-12-01"]);
+  });
 });
