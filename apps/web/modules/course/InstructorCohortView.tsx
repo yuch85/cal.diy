@@ -37,6 +37,8 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
   const setAssignmentStatus = trpc.viewer.course.lessons.setAssignmentStatus.useMutation();
   const createLesson = trpc.viewer.course.lessons.create.useMutation();
   const updateLesson = trpc.viewer.course.lessons.update.useMutation();
+  const deleteLesson = trpc.viewer.course.lessons.delete.useMutation();
+  const reorderLessons = trpc.viewer.course.lessons.reorder.useMutation();
   const setMine = trpc.viewer.course.availability.setMine.useMutation();
   const linkList = trpc.viewer.course.links.list.useQuery({ cohortId });
   const issueLink = trpc.viewer.course.links.issue.useMutation();
@@ -212,6 +214,62 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
     } catch (e) {
       fail(e);
     }
+  };
+
+  // Every course item, both lists, in teaching order. Scheduled and
+  // delivered sessions are anchors: they cannot be crossed or moved here
+  // (a scheduled session needs cancel + re-propose; a delivered one is
+  // history). Everything else can move and be deleted.
+  const courseItems = [...(d?.scheduled ?? []), ...(d?.unscheduled ?? [])].sort(
+    (a, b) => a.phase.localeCompare(b.phase) || a.sequence - b.sequence || a.lessonId - b.lessonId
+  );
+  const itemsByPhase = (phase: Phase) => courseItems.filter((l) => l.phase === phase);
+  const isMovable = (l: (typeof courseItems)[number]) => l.state === "UNSCHEDULED" || l.state === "CANCELLED";
+
+  const labelFor = (lessonId: number) => {
+    const l = courseItems.find((x) => x.lessonId === lessonId);
+    if (!l) return `Session ${lessonId}`;
+    return l.kind === "EVENT" ? l.title : `${PHASE_LABEL[l.phase]} ${l.position}. ${l.title}`;
+  };
+
+  const removeItem = async (l: (typeof courseItems)[number]) => {
+    setMessage(null);
+    const name = l.kind === "EVENT" ? l.title : `${PHASE_LABEL[l.phase]} ${l.position}. ${l.title}`;
+    if (!window.confirm(`Delete ${name}? This removes it from the course list.`)) return;
+    try {
+      await deleteLesson.mutateAsync({ lessonId: l.lessonId });
+      setMessage(`Deleted ${name}.`);
+      await dashboard.refetch();
+    } catch (e) {
+      fail(e);
+    }
+  };
+
+  const moveItem = async (phase: Phase, lessonId: number, dir: -1 | 1) => {
+    setMessage(null);
+    const list = itemsByPhase(phase);
+    const i = list.findIndex((l) => l.lessonId === lessonId);
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= list.length) return;
+    if (!isMovable(list[i]) || !isMovable(list[j])) return;
+    const ids = list.map((l) => l.lessonId);
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+    try {
+      await reorderLessons.mutateAsync({ cohortId, phase, lessonIds: ids });
+      await dashboard.refetch();
+    } catch (e) {
+      fail(e);
+    }
+  };
+
+  const canMove = (l: (typeof courseItems)[number]) => {
+    if (!isMovable(l)) return { up: false, down: false };
+    const list = itemsByPhase(l.phase);
+    const i = list.findIndex((x) => x.lessonId === l.lessonId);
+    return {
+      up: i > 0 && isMovable(list[i - 1]),
+      down: i >= 0 && i < list.length - 1 && isMovable(list[i + 1]),
+    };
   };
 
   const addParticipant = async () => {
@@ -459,12 +517,11 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
           <hr className={styles.hairline} />
           <p className={styles.muted}>
             Every lesson and event in teaching order, with its length. The scheduler uses this list to work out how
-            many sessions are needed and how long each one is. A scheduled session cannot be edited here yet:
-            cancel its date and re-propose first. A delivered session cannot be edited.
+            many sessions are needed and how long each one is. Use Up and Down to change the teaching order of items
+            that are not scheduled or held, and Delete to remove one. A scheduled session cannot be edited, moved or
+            deleted here: cancel its date and re-propose first. A delivered session cannot be changed.
           </p>
-          {[...d.scheduled, ...d.unscheduled]
-            .sort((a, b) => a.phase.localeCompare(b.phase) || a.sequence - b.sequence || a.lessonId - b.lessonId)
-            .map((l) => (
+          {courseItems.map((l) => (
               <div className={styles.sessionRow} key={`cl-${l.lessonId}`}>
                 {lessonEdit?.id === l.lessonId ? (
                   <span className={styles.actions}>
@@ -506,11 +563,33 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
                               : "Cancelled"}
                       </span>
                       {(l.state === "UNSCHEDULED" || l.state === "CANCELLED") && (
-                        <button
-                          className={styles.ghost}
-                          onClick={() => setLessonEdit({ id: l.lessonId, title: l.title, length: String(l.length) })}>
-                          Edit
-                        </button>
+                        <>
+                          <button
+                            className={styles.ghost}
+                            onClick={() => setLessonEdit({ id: l.lessonId, title: l.title, length: String(l.length) })}>
+                            Edit
+                          </button>
+                          <button
+                            className={styles.ghost}
+                            aria-label={`Move ${l.title} earlier`}
+                            disabled={reorderLessons.isPending || !canMove(l).up}
+                            onClick={() => moveItem(l.phase, l.lessonId, -1)}>
+                            Up
+                          </button>
+                          <button
+                            className={styles.ghost}
+                            aria-label={`Move ${l.title} later`}
+                            disabled={reorderLessons.isPending || !canMove(l).down}
+                            onClick={() => moveItem(l.phase, l.lessonId, 1)}>
+                            Down
+                          </button>
+                          <button
+                            className={styles.ghost}
+                            disabled={deleteLesson.isPending}
+                            onClick={() => removeItem(l)}>
+                            Delete
+                          </button>
+                        </>
                       )}
                     </span>
                   </>
@@ -618,7 +697,7 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
                   <p className={styles.muted}>Proposed set - review before confirming. This exact set is written.</p>
                   {proposed.slots.map((s) => (
                     <div className={styles.sessionRow} key={s.lessonId}>
-                      <span>Lesson {s.lessonId}</span>
+                      <span>{labelFor(s.lessonId)}</span>
                       <span>
                         {s.date} {minToLabel(s.startMin)}-{minToLabel(s.endMin)}
                       </span>
