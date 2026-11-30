@@ -14,6 +14,8 @@ const addParticipantsMutate = vi.fn();
 const updateParticipantMutate = vi.fn();
 const createMutate = vi.fn();
 const updateLessonMutate = vi.fn();
+const deleteLessonMutate = vi.fn();
+const reorderMutate = vi.fn();
 const linksListQuery = vi.fn();
 const issueMutate = vi.fn();
 const revokeMutate = vi.fn();
@@ -47,6 +49,8 @@ vi.mock("app/_trpc/trpc", () => ({
           setMeetingUrls: { useMutation: () => ({ mutateAsync: meetingUrlMutate, isPending: false }) },
           create: { useMutation: () => ({ mutateAsync: createMutate, isPending: false }) },
           update: { useMutation: () => ({ mutateAsync: updateLessonMutate, isPending: false }) },
+          delete: { useMutation: () => ({ mutateAsync: deleteLessonMutate, isPending: false }) },
+          reorder: { useMutation: () => ({ mutateAsync: reorderMutate, isPending: false }) },
         },
       },
     },
@@ -73,6 +77,8 @@ const dashboardData = {
       lessonId: 10,
       phase: "BASIC",
       position: 1,
+      kind: "LESSON",
+      sequence: 1,
       title: "Decompose a legal workflow",
       state: "SCHEDULED",
       date: "2027-01-05",
@@ -83,6 +89,8 @@ const dashboardData = {
       lessonId: 11,
       phase: "BASIC",
       position: 2,
+      kind: "LESSON",
+      sequence: 2,
       title: "Direct Claude Code",
       state: "CANCELLED",
       date: "2027-01-06",
@@ -90,7 +98,22 @@ const dashboardData = {
       endTime: "11:30",
     },
   ],
-  unscheduled: [],
+  unscheduled: [
+    {
+      lessonId: 12,
+      phase: "BASIC",
+      position: 3,
+      kind: "LESSON",
+      sequence: 3,
+      title: "Review the gold set",
+      length: 60,
+      meetingUrl: null,
+      state: "UNSCHEDULED",
+      date: null,
+      startTime: null,
+      endTime: null,
+    },
+  ],
   proposals: [],
 };
 
@@ -405,6 +428,49 @@ describe("InstructorCohortView", () => {
       fireEvent.click(screen.getByRole("button", { name: "Revoke link" }));
       await waitFor(() => expect(revokeMutate).toHaveBeenCalledTimes(1));
       expect(revokeMutate).toHaveBeenCalledWith({ linkId: 9 });
+    });
+  });
+
+  describe("course list management", () => {
+    beforeEach(() => {
+      useQuery.mockReturnValue({ isPending: false, data: dashboardData, error: null, refetch: vi.fn() });
+    });
+
+    it("deletes an unscheduled item only after the confirm dialog", async () => {
+      const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
+      render(<InstructorCohortView cohortId={1} />);
+      const section = within(screen.getByRole("heading", { name: "Course lessons" }).closest("section") as HTMLElement);
+      // Two deletable rows (cancelled item 11, unscheduled item 12); the second is item 12.
+      fireEvent.click(section.getAllByRole("button", { name: "Delete" })[1]);
+      expect(deleteLessonMutate).not.toHaveBeenCalled();
+      confirmSpy.mockReturnValue(true);
+      fireEvent.click(section.getAllByRole("button", { name: "Delete" })[1]);
+      await waitFor(() => expect(deleteLessonMutate).toHaveBeenCalledWith({ lessonId: 12 }));
+      confirmSpy.mockRestore();
+    });
+
+    it("moves a movable item earlier; a scheduled neighbour blocks moving across it", async () => {
+      render(<InstructorCohortView cohortId={1} />);
+      // Item 11 sits under scheduled item 10: it cannot move up across it.
+      expect((screen.getByRole("button", { name: "Move Direct Claude Code earlier" }) as HTMLButtonElement).disabled).toBe(
+        true
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Move Review the gold set earlier" }));
+      await waitFor(() =>
+        expect(reorderMutate).toHaveBeenCalledWith({ cohortId: 1, phase: "BASIC", lessonIds: [10, 12, 11] })
+      );
+    });
+
+    it("names the real session in the proposal preview, not a bare lesson id", async () => {
+      proposeMutate.mockResolvedValue({
+        revision: 1,
+        proposalHash: "h1",
+        proposal: [{ lessonId: 12, date: "2027-01-05", startMin: 600, endMin: 660 }],
+      });
+      render(<InstructorCohortView cohortId={1} />);
+      fireEvent.click(screen.getByRole("button", { name: "Propose schedule" }));
+      await waitFor(() => expect(screen.getByText("Basic Phase 3. Review the gold set")).toBeTruthy());
+      expect(screen.queryByText("Lesson 12")).toBeNull();
     });
   });
 });
