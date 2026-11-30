@@ -6,6 +6,7 @@ import { trpc } from "app/_trpc/trpc";
 
 import { MonthCalendar } from "./MonthCalendar";
 import styles from "./course-ink.module.css";
+import { describeRange, expandWorkingDays } from "./offeredRange";
 
 type Phase = "BASIC" | "ADVANCED";
 const PHASE_LABEL: Record<Phase, string> = { BASIC: "Basic Phase", ADVANCED: "Advanced Phase" };
@@ -41,6 +42,8 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
   const issueLink = trpc.viewer.course.links.issue.useMutation();
   const revokeLink = trpc.viewer.course.links.revoke.useMutation();
 
+  const [rangeDraft, setRangeDraft] = useState<Partial<Record<Phase, { start: string; end: string }>>>({});
+  const [rangeNote, setRangeNote] = useState<Partial<Record<Phase, string>>>({});
   const [offeredDraft, setOfferedDraft] = useState<Partial<Record<Phase, string>>>({});
   const [proposed, setProposed] = useState<ProposedSet | null>(null);
   const [myMarkDraft, setMyMarkDraft] = useState<Partial<Record<Phase, Set<string>>>>({});
@@ -106,6 +109,18 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
     } catch (e) {
       fail(e);
     }
+  };
+
+  const fillRange = (phase: Phase) => {
+    const r = rangeDraft[phase] ?? { start: "", end: "" };
+    const tz = d?.timezone || "Asia/Singapore";
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date());
+    const shown =
+      offeredDraft[phase] ?? (d?.marking.provisional[phase] ? "" : (d?.marking.datesByPhase[phase] ?? []).join("\n"));
+    const existing = shown.split(/[\n,]+/).map((x) => x.trim()).filter(Boolean);
+    const res = expandWorkingDays(r.start, r.end, today, existing);
+    if (!res.error) setOfferedDraft((prev) => ({ ...prev, [phase]: res.dates.join("\n") }));
+    setRangeNote((prev) => ({ ...prev, [phase]: describeRange(res) }));
   };
 
   const myMarksFor = (phase: Phase): Set<string> =>
@@ -521,6 +536,38 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
                   The Singapore public-holiday list ends {d.marking.holidayListEndsAt}. Dates after that cannot be
                   offered until the list is updated, and a participant's provisional window stops there.
                 </div>
+              )}
+              <div className={styles.actions} style={{ alignItems: "center" }}>
+                <label className={styles.muted}>
+                  From{" "}
+                  <input
+                    type="date"
+                    aria-label={`${PHASE_LABEL[phase]} range start`}
+                    value={rangeDraft[phase]?.start ?? ""}
+                    onChange={(e) =>
+                      setRangeDraft((prev) => ({ ...prev, [phase]: { start: e.target.value, end: prev[phase]?.end ?? "" } }))
+                    }
+                  />
+                </label>
+                <label className={styles.muted}>
+                  to{" "}
+                  <input
+                    type="date"
+                    aria-label={`${PHASE_LABEL[phase]} range end`}
+                    value={rangeDraft[phase]?.end ?? ""}
+                    onChange={(e) =>
+                      setRangeDraft((prev) => ({ ...prev, [phase]: { start: prev[phase]?.start ?? "", end: e.target.value } }))
+                    }
+                  />
+                </label>
+                <button className={styles.ghost} onClick={() => fillRange(phase)}>
+                  Add working days
+                </button>
+              </div>
+              {rangeNote[phase] && (
+                <p className={styles.muted} role="status">
+                  {rangeNote[phase]}
+                </p>
               )}
               <textarea
                 rows={4}

@@ -169,6 +169,30 @@ describe("InstructorCohortView", () => {
     );
   });
 
+  it("fills a start-to-end range with working days only, then saves exactly that list", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-11-30T03:00:00Z") });
+    try {
+      useQuery.mockReturnValue({ isPending: false, data: dashboardData, error: null, refetch: vi.fn() });
+      render(<InstructorCohortView cohortId={1} />);
+      fireEvent.change(screen.getByLabelText("Basic Phase range start"), { target: { value: "2027-01-04" } });
+      fireEvent.change(screen.getByLabelText("Basic Phase range end"), { target: { value: "2027-01-11" } });
+      fireEvent.click(screen.getAllByRole("button", { name: "Add working days" })[0]);
+      expect(screen.getByRole("status").textContent).toMatch(/6 working days.*Skipped 2 weekend days/);
+      expect(screen.getByRole("status").textContent).toMatch(/Not saved yet/);
+      expect(setOfferedMutate).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Save offered dates" }));
+      await vi.waitFor(() =>
+        expect(setOfferedMutate).toHaveBeenCalledWith({
+          cohortId: 1,
+          phase: "BASIC",
+          dates: ["2027-01-04", "2027-01-05", "2027-01-06", "2027-01-07", "2027-01-08", "2027-01-11"],
+        })
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("proposes then confirms the exact reviewed set via proposalHash", async () => {
     useQuery.mockReturnValue({ isPending: false, data: dashboardData, error: null, refetch: vi.fn() });
     proposeMutate.mockResolvedValue({
