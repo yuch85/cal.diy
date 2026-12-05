@@ -15,9 +15,19 @@ const prismaMock = {
   lessonAssignment: { deleteMany: vi.fn(), create: vi.fn() },
   phaseOfferedDate: { findMany: vi.fn() },
   courseOutboxNotice: { createMany: vi.fn() },
+  credential: { findMany: vi.fn() },
+  selectedCalendar: { findMany: vi.fn() },
   $transaction: vi.fn(),
 };
 vi.mock("@calcom/prisma", () => ({ prisma: prismaMock, default: prismaMock }));
+
+const getBusyCalendarTimesMock = vi.fn();
+vi.mock("@calcom/features/calendars/lib/CalendarManager", () => ({
+  getBusyCalendarTimes: getBusyCalendarTimesMock,
+}));
+vi.mock("@calcom/lib/logger", () => ({
+  default: { getSubLogger: () => ({ warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() }) },
+}));
 
 const ctx = { user: { id: 7 } };
 let lessonsFixture: unknown[] = [];
@@ -29,6 +39,10 @@ function fixtures() {
   );
   prismaMock.courseMembership.findFirst.mockResolvedValue({ id: 1, cohortId: 1, userId: 7, role: "INSTRUCTOR" });
   prismaMock.courseCohort.findUnique.mockResolvedValue({ id: 1, timezone: "Asia/Singapore" });
+  // No connected calendar in these tests: the calendar-busy read is a no-op.
+  prismaMock.credential.findMany.mockResolvedValue([]);
+  prismaMock.selectedCalendar.findMany.mockResolvedValue([]);
+  getBusyCalendarTimesMock.mockResolvedValue({ success: true, data: [] });
   lessonsFixture = [
     {
       id: 10,
