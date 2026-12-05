@@ -75,5 +75,5 @@ export const setOfferedDatesHandler = async ({ ctx, input }: Ctx & { input: TSet
     { isolationLevel: "Serializable" }
     )
   );
-  return { cohortId: input.cohortId, phase: input.phase, dates: [...seen].sort(), cleared: input.clear === true };
+  return { cohortId: input.cohortId, phase: input.phase, dates: Array.from(seen).sort(), cleared: input.clear === true };
 };

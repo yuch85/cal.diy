@@ -4,7 +4,7 @@ import type { PoolEntry } from "./assignSlots";
 import { searchAssignment, SLOT_MINUTES } from "./assignSlots";
 
 const lessons = (ids: number[], required: Record<number, number[]> = {}) =>
-  ids.map((id, i) => ({ id, position: i + 1, requiredObserverIds: required[id] ?? [] }));
+  ids.map((id, i) => ({ id, position: i + 1, length: 90, requiredObserverIds: required[id] ?? [] }));
 
 const std = (date: string, slot: "AM" | "PM"): PoolEntry => ({ date, slot, ...SLOT_MINUTES[slot] });
 const custom = (date: string, startMin: number, endMin: number, proposalId: number): PoolEntry => ({
@@ -147,7 +147,7 @@ describe("searchAssignment", () => {
       proposalId: 42,
     });
     const r = searchAssignment(
-      lessons([1, 2]),
+      lessons([1, 2]).map((l) => (l.id === 2 ? { ...l, length: 60 } : l)),
       [std("2027-01-05", "AM"), custom("2027-01-05", 11 * 60 + 30, 12 * 60 + 30)],
       feas(),
       { allowSameDay: true }
@@ -155,6 +155,40 @@ describe("searchAssignment", () => {
     expect(r?.map((a) => [a.startMin, a.endMin])).toEqual([
       [600, 690],
       [690, 750],
+    ]);
+  });
+
+  it("fits a shorter item inside the marked block: starts at the block start, ends after its own length", () => {
+    const l = [{ id: 1, position: 1, length: 60, requiredObserverIds: [] }];
+    const r = searchAssignment(l, [std("2027-01-05", "AM")], feas());
+    expect(r?.map((a) => [a.startMin, a.endMin])).toEqual([[600, 660]]);
+  });
+
+  it("never lets a 90-minute mark authorise a longer item", () => {
+    const l = [{ id: 1, position: 1, length: 120, requiredObserverIds: [] }];
+    expect(searchAssignment(l, [std("2027-01-05", "AM"), std("2027-01-06", "PM")], feas())).toBeNull();
+  });
+
+  it("lets a longer item use only a custom-time proposal that is long enough, keeping its exact time", () => {
+    const l = [{ id: 1, position: 1, length: 120, requiredObserverIds: [] }];
+    expect(searchAssignment(l, [custom("2027-01-05", 600, 690, 7)], feas())).toBeNull();
+    const r = searchAssignment(l, [custom("2027-01-05", 600, 720, 7)], feas());
+    expect(r?.map((a) => [a.startMin, a.endMin, a.proposalId])).toEqual([[600, 720, 7]]);
+  });
+
+  it("assigns an interleaved item in teaching order, not in position order", () => {
+    // Order handed to the search is the teaching order: 1, event(900), 2.
+    const l = [
+      { id: 1, position: 1, length: 90, requiredObserverIds: [] },
+      { id: 900, position: 1000, length: 60, requiredObserverIds: [] },
+      { id: 2, position: 2, length: 90, requiredObserverIds: [] },
+    ];
+    const pool = [std("2027-01-05", "AM"), std("2027-01-06", "AM"), std("2027-01-07", "AM")];
+    const r = searchAssignment(l, pool, feas());
+    expect(r?.map((a) => [a.lessonId, a.date, a.endMin - a.startMin])).toEqual([
+      [1, "2027-01-05", 90],
+      [900, "2027-01-06", 60],
+      [2, "2027-01-07", 90],
     ]);
   });
 });

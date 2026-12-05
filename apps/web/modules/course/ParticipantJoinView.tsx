@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { useParticipantApi } from "./participantApi";
 import styles from "./course-ink.module.css";
+import { MonthCalendar } from "./MonthCalendar";
 
 type Phase = "BASIC" | "ADVANCED";
 type Slot = "AM" | "PM";
@@ -80,7 +81,7 @@ export default function ParticipantJoinView({ token }: { token: string }) {
   };
 
   const save = async (phase: Phase) => {
-    const list: Mark[] = [...marks[phase]].map((k) => {
+    const list: Mark[] = Array.from(marks[phase]).map((k) => {
       const [date, slot] = k.split("#");
       return { date, slot: slot as Slot };
     });
@@ -184,10 +185,17 @@ export default function ParticipantJoinView({ token }: { token: string }) {
           <h2 className={styles.sectionTitle}>Your sessions</h2>
           <hr className={styles.hairline} />
           {d.scheduled.length === 0 && <p className={styles.muted}>No sessions scheduled yet.</p>}
+          {d.scheduled.length > 0 && (
+            <p className={styles.muted}>
+              <a href={`/course/join/${encodeURIComponent(token)}/calendar.ics`} download="course-calendar.ics">
+                Add to your calendar (.ics)
+              </a>
+            </p>
+          )}
           {d.scheduled.map((l) => (
             <div className={styles.sessionRow} key={l.lessonId}>
               <span>
-                {PHASE_LABEL[l.phase]} {l.position}. {l.title}
+                {l.kind === "EVENT" ? l.title : `${PHASE_LABEL[l.phase]} ${l.position}. ${l.title}`}
               </span>
               <span>
                 {l.date} {l.startTime}-{l.endTime}{" "}
@@ -248,26 +256,19 @@ export default function ParticipantJoinView({ token }: { token: string }) {
                 later dates cannot be checked yet. Your instructor will add them once it is updated.
               </div>
             )}
-            <div className={styles.grid}>
-              <div className={`${styles.cell} ${styles.head}`}>Date</div>
-              <div className={`${styles.cell} ${styles.head}`}>Morning {SLOT_LABEL.AM}</div>
-              <div className={`${styles.cell} ${styles.head}`}>Afternoon {SLOT_LABEL.PM}</div>
-              {d.marking.datesByPhase[phase].length === 0 && (
-                <p className={styles.muted}>
-                  {d.marking.provisional[phase] && d.marking.holidayListEndsAt
-                    ? `No dates to show up to ${d.marking.holidayListEndsAt} - your instructor will add later ones.`
-                    : "No dates offered for this phase yet - your instructor will add them."}
-                </p>
-              )}
-              {d.marking.datesByPhase[phase].map((date) => (
-                <FragmentRow
-                  key={date}
-                  date={date}
-                  marks={marks[phase]}
-                  onToggle={(slot) => toggle(phase, { date, slot })}
-                />
-              ))}
-            </div>
+            {d.marking.datesByPhase[phase].length === 0 ? (
+              <p className={styles.muted}>
+                {d.marking.provisional[phase] && d.marking.holidayListEndsAt
+                  ? `No dates to show up to ${d.marking.holidayListEndsAt} - your instructor will add later ones.`
+                  : "No dates offered for this phase yet - your instructor will add them."}
+              </p>
+            ) : (
+              <MonthCalendar
+                dates={d.marking.datesByPhase[phase]}
+                marks={marks[phase]}
+                onToggle={(date, slot) => toggle(phase, { date, slot })}
+              />
+            )}
             <div className={styles.actions}>
               <button
                 className={styles.primary}
@@ -287,35 +288,5 @@ export default function ParticipantJoinView({ token }: { token: string }) {
         </div>
       </div>
     </div>
-  );
-}
-
-function FragmentRow({
-  date,
-  marks,
-  onToggle,
-}: {
-  date: string;
-  marks: Set<string>;
-  onToggle: (slot: Slot) => void;
-}) {
-  const day = new Date(`${date}T00:00:00Z`);
-  const label = day.toLocaleDateString("en-SG", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
-  return (
-    <>
-      <div className={styles.cell}>{label}</div>
-      {(["AM", "PM"] as const).map((slot) => {
-        const on = marks.has(`${date}#${slot}`);
-        return (
-          <button
-            key={slot}
-            className={`${styles.slot} ${on ? styles.slotOn : ""}`}
-            aria-pressed={on}
-            onClick={() => onToggle(slot)}>
-            {on ? "Available" : "-"}
-          </button>
-        );
-      })}
-    </>
   );
 }

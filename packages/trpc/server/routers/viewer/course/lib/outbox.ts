@@ -11,6 +11,8 @@ export type Recipient = { membershipId: number; email: string | null };
 export type SessionSummary = {
   lessonId: number;
   position: number;
+  sequence?: number;
+  kind?: "LESSON" | "EVENT";
   title: string;
   date: string; // YYYY-MM-DD in cohort timezone
   startMin: number;
@@ -23,7 +25,7 @@ export type SessionSummary = {
 export type PhaseSummary = {
   upcoming: SessionSummary[];
   heldCount: number;
-  cancelled: { position: number; title: string }[];
+  cancelled: { position: number; sequence?: number; kind?: "LESSON" | "EVENT"; title: string }[];
 };
 
 export type OutboxRow = {
@@ -44,6 +46,8 @@ export type CourseLessonState = {
   phase: "BASIC" | "ADVANCED";
   id: number;
   position: number;
+  sequence?: number;
+  kind?: "LESSON" | "EVENT";
   title: string;
   assignment: { date: string; startMin: number; endMin: number; status: "SCHEDULED" | "HELD" | "CANCELLED" } | null;
 };
@@ -65,13 +69,15 @@ export function buildCourseFinalSummary(lessons: CourseLessonState[]): CourseSum
     const a = l.assignment!;
     const ph = out[l.phase];
     if (a.status === "HELD") ph.heldCount += 1;
-    else if (a.status === "CANCELLED") ph.cancelled.push({ position: l.position, title: l.title });
+    else if (a.status === "CANCELLED") ph.cancelled.push({ position: l.position, sequence: l.sequence, kind: l.kind, title: l.title });
     else
-      ph.upcoming.push({ lessonId: l.id, position: l.position, title: l.title, date: a.date, startMin: a.startMin, endMin: a.endMin });
+      ph.upcoming.push({ lessonId: l.id, position: l.position, sequence: l.sequence, kind: l.kind, title: l.title, date: a.date, startMin: a.startMin, endMin: a.endMin });
   }
   for (const ph of [out.BASIC, out.ADVANCED]) {
-    ph.upcoming.sort((a, b) => a.position - b.position);
-    ph.cancelled.sort((a, b) => a.position - b.position);
+    // Teaching order: sequence (events sit between lessons), else position.
+    const ord = (x: { position: number; sequence?: number }) => x.sequence ?? x.position;
+    ph.upcoming.sort((a, b) => ord(a) - ord(b));
+    ph.cancelled.sort((a, b) => ord(a) - ord(b));
   }
   return out;
 }
@@ -84,6 +90,8 @@ type CourseLessonDb = {
         id: true;
         phase: true;
         position: true;
+        sequence: true;
+        kind: true;
         title: true;
         assignment: { select: { date: true; startTime: true; endTime: true; status: true } };
       };
@@ -92,6 +100,8 @@ type CourseLessonDb = {
         id: number;
         phase: "BASIC" | "ADVANCED";
         position: number;
+        sequence: number;
+        kind: "LESSON" | "EVENT";
         title: string;
         assignment: { date: Date; startTime: Date; endTime: Date; status: "SCHEDULED" | "HELD" | "CANCELLED" } | null;
       }[]
@@ -108,6 +118,8 @@ export async function readCourseFinalSummary(db: CourseLessonDb, cohortId: numbe
       id: true,
       phase: true,
       position: true,
+      sequence: true,
+      kind: true,
       title: true,
       assignment: { select: { date: true, startTime: true, endTime: true, status: true } },
     },
@@ -117,6 +129,8 @@ export async function readCourseFinalSummary(db: CourseLessonDb, cohortId: numbe
       phase: l.phase,
       id: l.id,
       position: l.position,
+      sequence: l.sequence,
+      kind: l.kind,
       title: l.title,
       assignment: l.assignment
         ? {
@@ -170,10 +184,11 @@ export function planConfirmSummaryNotices(
   summary: PhaseSummary,
   course?: CourseSummary | null
 ): OutboxRow[] {
+  const ord = (x: { position: number; sequence?: number }) => x.sequence ?? x.position;
   const upcoming = [...summary.upcoming].sort((a, b) =>
-    a.position !== b.position ? a.position - b.position : a.date < b.date ? -1 : a.date > b.date ? 1 : a.startMin - b.startMin
+    ord(a) !== ord(b) ? ord(a) - ord(b) : a.date < b.date ? -1 : a.date > b.date ? 1 : a.startMin - b.startMin
   );
-  const cancelled = [...summary.cancelled].sort((a, b) => a.position - b.position);
+  const cancelled = [...summary.cancelled].sort((a, b) => ord(a) - ord(b));
   return reachable(recipients).map((r) => ({
     cohortId: base.cohortId,
     roundId: base.roundId,

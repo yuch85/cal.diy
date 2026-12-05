@@ -23,7 +23,7 @@ export const setRequiredAttendeesHandler = async ({ ctx, input }: SetRequiredAtt
   }
   await requireInstructor(lesson.cohortId, ctx.user.id);
 
-  const membershipIds = [...new Set(input.membershipIds)];
+  const membershipIds = Array.from(new Set(input.membershipIds));
   if (membershipIds.length > 0) {
     const observerMemberships = await prisma.courseMembership.findMany({
       where: { id: { in: membershipIds }, cohortId: lesson.cohortId, role: "OBSERVER" },

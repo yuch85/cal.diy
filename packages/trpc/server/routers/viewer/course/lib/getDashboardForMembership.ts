@@ -1,6 +1,7 @@
 import { TRPCError } from "@trpc/server";
 
 import { prisma } from "@calcom/prisma";
+import type { CourseRole } from "@calcom/prisma/enums";
 
 import { nowInCohort } from "./cohortTime";
 import { HOLIDAY_COVERAGE_END, isHolidayListCovered, isWorkingDay } from "./sgHolidays";
@@ -24,7 +25,11 @@ export type DashboardLesson = {
   lessonId: number;
   phase: "BASIC" | "ADVANCED";
   position: number;
+  // LESSON shows "<Phase> <position>. title"; EVENT shows its title only.
+  kind: "LESSON" | "EVENT";
+  sequence: number;
   title: string;
+  length: number;
   meetingUrl: string | null;
   state: DashboardLessonState;
   date: string | null;
@@ -96,6 +101,13 @@ export type ParticipantDashboard = {
   cohortId: number;
   cohortName: string;
   timezone: string;
+  // This membership's own details, for the portal's notice-contact email.
+  profile: {
+    displayName: string;
+    email: string | null;
+    emailConfirmed: boolean;
+    role: CourseRole;
+  };
   marking: MarkingBoard;
   // Phase-level attention items for the "needs your attention" section
   // (YC, 29 Nov 2026).
@@ -138,7 +150,7 @@ export async function getDashboardForMembership(
       phaseOpenings: true,
       rounds: true,
       lessons: {
-        orderBy: [{ phase: "asc" }, { position: "asc" }],
+        orderBy: [{ phase: "asc" }, { sequence: "asc" }, { position: "asc" }, { id: "asc" }],
         include: { assignment: true },
       },
     },
@@ -191,7 +203,10 @@ export async function getDashboardForMembership(
     lessonId: l.id,
     phase: l.phase,
     position: l.position,
+    kind: l.kind,
+    sequence: l.sequence,
     title: l.title,
+    length: l.length,
     meetingUrl: l.meetingUrl ?? null,
     state: l.assignment ? l.assignment.status : ("UNSCHEDULED" as const),
     date: isoDate(l.assignment?.date),

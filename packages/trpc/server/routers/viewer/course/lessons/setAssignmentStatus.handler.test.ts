@@ -39,12 +39,26 @@ describe("setAssignmentStatus", () => {
     prismaMock.courseLesson.findUnique.mockResolvedValue({
       id: 10,
       cohortId: 1,
-      assignment: { id: 100, status: "HELD" },
+      length: 90,
+      assignment: { id: 100, status: "HELD", startTime: new Date(Date.UTC(1970, 0, 1, 9)), endTime: new Date(Date.UTC(1970, 0, 1, 10, 30)) },
     });
     prismaMock.courseMembership.findFirst.mockResolvedValue(instructorMembership);
     prismaMock.lessonAssignment.update.mockResolvedValue({ id: 100, status: "SCHEDULED" });
     const r = await setAssignmentStatusHandler({ ctx, input: { lessonId: 10, status: "SCHEDULED" } });
     expect(r.status).toBe("SCHEDULED");
+  });
+
+  it("refuses to restore a cancelled item whose length was edited (old end must not revive)", async () => {
+    const { setAssignmentStatusHandler } = await import("./setAssignmentStatus.handler");
+    prismaMock.courseLesson.findUnique.mockResolvedValue({
+      id: 10,
+      cohortId: 1,
+      length: 120,
+      assignment: { id: 100, status: "CANCELLED", startTime: new Date(Date.UTC(1970, 0, 1, 9)), endTime: new Date(Date.UTC(1970, 0, 1, 10, 30)) },
+    });
+    prismaMock.courseMembership.findFirst.mockResolvedValue(instructorMembership);
+    await expect(setAssignmentStatusHandler({ ctx, input: { lessonId: 10, status: "SCHEDULED" } })).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(prismaMock.lessonAssignment.update).not.toHaveBeenCalled();
   });
 
   it("rejects a non-instructor", async () => {

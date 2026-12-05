@@ -16,7 +16,7 @@ type Ctx = { ctx: { user: NonNullable<TrpcSessionUser> } };
 // branch.
 export const setMeetingUrlsHandler = async ({ ctx, input }: Ctx & { input: TSetMeetingUrlsInputSchema }) => {
   await requireInstructor(input.cohortId, ctx.user.id);
-  const ids = [...new Set(input.lessonIds)];
+  const ids = Array.from(new Set(input.lessonIds));
   const found = await prisma.courseLesson.findMany({
     where: { id: { in: ids }, cohortId: input.cohortId },
     select: { id: true },
