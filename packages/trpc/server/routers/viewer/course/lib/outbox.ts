@@ -37,6 +37,113 @@ export type OutboxRow = {
   payload: Prisma.InputJsonValue;
 };
 
+// Whole-course state, built only when EVERY lesson of the cohort has an
+// assignment (nothing left to schedule). Phase summaries use the same
+// shape as a per-phase confirm summary.
+export type CourseSummary = { BASIC: PhaseSummary; ADVANCED: PhaseSummary };
+
+export type CourseLessonState = {
+  phase: "BASIC" | "ADVANCED";
+  id: number;
+  position: number;
+  sequence?: number;
+  kind?: "LESSON" | "EVENT";
+  title: string;
+  assignment: { date: string; startMin: number; endMin: number; status: "SCHEDULED" | "HELD" | "CANCELLED" } | null;
+};
+
+// Returns null unless the course is fully fixed: BOTH phases have at
+// least one lesson (a phase whose lessons are not created yet means the
+// course is not provisioned completely, so it is never "final") and no
+// lesson is without an assignment. CANCELLED lessons count as settled
+// (deliberately dropped), HELD as delivered. Derived from current state
+// on every call, so it converges however often or late it runs.
+export function buildCourseFinalSummary(lessons: CourseLessonState[]): CourseSummary | null {
+  if (lessons.some((l) => l.assignment === null)) return null;
+  if (!lessons.some((l) => l.phase === "BASIC") || !lessons.some((l) => l.phase === "ADVANCED")) return null;
+  const out: CourseSummary = {
+    BASIC: { upcoming: [], heldCount: 0, cancelled: [] },
+    ADVANCED: { upcoming: [], heldCount: 0, cancelled: [] },
+  };
+  for (const l of lessons) {
+    const a = l.assignment!;
+    const ph = out[l.phase];
+    if (a.status === "HELD") ph.heldCount += 1;
+    else if (a.status === "CANCELLED") ph.cancelled.push({ position: l.position, sequence: l.sequence, kind: l.kind, title: l.title });
+    else
+      ph.upcoming.push({ lessonId: l.id, position: l.position, sequence: l.sequence, kind: l.kind, title: l.title, date: a.date, startMin: a.startMin, endMin: a.endMin });
+  }
+  for (const ph of [out.BASIC, out.ADVANCED]) {
+    // Teaching order: sequence (events sit between lessons), else position.
+    const ord = (x: { position: number; sequence?: number }) => x.sequence ?? x.position;
+    ph.upcoming.sort((a, b) => ord(a) - ord(b));
+    ph.cancelled.sort((a, b) => ord(a) - ord(b));
+  }
+  return out;
+}
+
+type CourseLessonDb = {
+  courseLesson: {
+    findMany: (args: {
+      where: { cohortId: number };
+      select: {
+        id: true;
+        phase: true;
+        position: true;
+        sequence: true;
+        kind: true;
+        title: true;
+        assignment: { select: { date: true; startTime: true; endTime: true; status: true } };
+      };
+    }) => Promise<
+      {
+        id: number;
+        phase: "BASIC" | "ADVANCED";
+        position: number;
+        sequence: number;
+        kind: "LESSON" | "EVENT";
+        title: string;
+        assignment: { date: Date; startTime: Date; endTime: Date; status: "SCHEDULED" | "HELD" | "CANCELLED" } | null;
+      }[]
+    >;
+  };
+};
+
+// Reads the whole cohort from the given client (use the confirm's own
+// transaction client) and returns the final summary, or null.
+export async function readCourseFinalSummary(db: CourseLessonDb, cohortId: number): Promise<CourseSummary | null> {
+  const lessons = await db.courseLesson.findMany({
+    where: { cohortId },
+    select: {
+      id: true,
+      phase: true,
+      position: true,
+      sequence: true,
+      kind: true,
+      title: true,
+      assignment: { select: { date: true, startTime: true, endTime: true, status: true } },
+    },
+  });
+  return buildCourseFinalSummary(
+    lessons.map((l) => ({
+      phase: l.phase,
+      id: l.id,
+      position: l.position,
+      sequence: l.sequence,
+      kind: l.kind,
+      title: l.title,
+      assignment: l.assignment
+        ? {
+            date: l.assignment.date.toISOString().slice(0, 10),
+            startMin: l.assignment.startTime.getUTCHours() * 60 + l.assignment.startTime.getUTCMinutes(),
+            endMin: l.assignment.endTime.getUTCHours() * 60 + l.assignment.endTime.getUTCMinutes(),
+            status: l.assignment.status,
+          }
+        : null,
+    }))
+  );
+}
+
 type Base = { cohortId: number; roundId: number; revision: number; phase: "BASIC" | "ADVANCED" };
 
 // Recipients without an email cannot be notified by email; their row is
@@ -66,7 +173,17 @@ export function planRoundOpenNotices(base: Base, recipients: Recipient[]): Outbo
 }
 
 // One consolidated summary per recipient.
-export function planConfirmSummaryNotices(base: Base, recipients: Recipient[], summary: PhaseSummary): OutboxRow[] {
+// When `course` is given (the confirm that fixed the last open lesson),
+// the SAME single row per recipient carries the whole-course state
+// (payload.scope = "COURSE_FINAL"), so a recipient never gets a phase
+// summary and a final summary for one confirm. Rendering of the course
+// block is not wired until the wording is approved.
+export function planConfirmSummaryNotices(
+  base: Base,
+  recipients: Recipient[],
+  summary: PhaseSummary,
+  course?: CourseSummary | null
+): OutboxRow[] {
   const ord = (x: { position: number; sequence?: number }) => x.sequence ?? x.position;
   const upcoming = [...summary.upcoming].sort((a, b) =>
     ord(a) !== ord(b) ? ord(a) - ord(b) : a.date < b.date ? -1 : a.date > b.date ? 1 : a.startMin - b.startMin
@@ -83,6 +200,7 @@ export function planConfirmSummaryNotices(base: Base, recipients: Recipient[], s
       upcoming,
       heldCount: summary.heldCount,
       cancelled,
+      ...(course ? { scope: "COURSE_FINAL", course } : {}),
       portalLink: "PLACEHOLDER_RESOLVED_AT_SEND",
     },
   }));

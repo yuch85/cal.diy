@@ -16,7 +16,7 @@ import {
 import { getOrCreateRound, requireInstructor } from "../lib/auth";
 import { instantOrderKey, nowInCohort } from "../lib/cohortTime";
 import { mapSerializationConflict } from "../lib/txErrors";
-import { planConfirmSummaryNotices, writeOutbox } from "../lib/outbox";
+import { planConfirmSummaryNotices, readCourseFinalSummary, writeOutbox } from "../lib/outbox";
 import { dateToDbDate } from "../lib/setPhaseAvailabilityForMembership";
 import type { TConfirmScheduleInputSchema, TProposeScheduleInputSchema } from "./rounds.schema";
 
@@ -350,6 +350,10 @@ export const confirmScheduleHandler = async ({ ctx, input }: Ctx & { input: TCon
         select: { id: true, email: true },
       });
       const lessonById = new Map(remaining.map((l) => [l.id, l]));
+      // Read the whole cohort AFTER the new assignments (same
+      // transaction): if nothing is left unscheduled this confirm is
+      // the final one and its notice carries the whole-course state.
+      const course = await readCourseFinalSummary(tx, input.cohortId);
       await writeOutbox(
         tx,
         planConfirmSummaryNotices(
@@ -370,7 +374,8 @@ export const confirmScheduleHandler = async ({ ctx, input }: Ctx & { input: TCon
             cancelled: history
               .filter((l) => l.assignment.status === "CANCELLED")
               .map((l) => ({ position: l.position, sequence: l.sequence, kind: l.kind, title: l.title })),
-          }
+          },
+          course
         )
       );
       return result;

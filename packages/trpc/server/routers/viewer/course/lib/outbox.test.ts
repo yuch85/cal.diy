@@ -49,3 +49,42 @@ describe("outbox planners", () => {
     expect(createMany).not.toHaveBeenCalled();
   });
 });
+
+
+import { buildCourseFinalSummary, type CourseLessonState } from "./outbox";
+
+describe("buildCourseFinalSummary", () => {
+  const a = (status: "SCHEDULED" | "HELD" | "CANCELLED", date = "2027-01-05") => ({ date, startMin: 600, endMin: 690, status });
+  const L = (id: number, phase: "BASIC" | "ADVANCED", position: number, assignment: CourseLessonState["assignment"]): CourseLessonState => ({
+    id,
+    phase,
+    position,
+    title: `L${id}`,
+    assignment,
+  });
+
+  it("is null for an empty course or when any lesson has no assignment", () => {
+    expect(buildCourseFinalSummary([])).toBeNull();
+    expect(buildCourseFinalSummary([L(1, "BASIC", 1, a("SCHEDULED")), L(2, "ADVANCED", 1, null)])).toBeNull();
+  });
+
+  it("is null while a phase has no lessons yet (course not fully provisioned), however fixed the other phase is", () => {
+    expect(buildCourseFinalSummary([L(1, "BASIC", 1, a("SCHEDULED"))])).toBeNull();
+    expect(buildCourseFinalSummary([L(2, "ADVANCED", 1, a("HELD"))])).toBeNull();
+  });
+
+  it("splits by phase: upcoming sorted, held counted, cancelled named, same input twice gives the same output", () => {
+    const lessons = [
+      L(3, "BASIC", 2, a("SCHEDULED", "2027-01-07")),
+      L(1, "BASIC", 1, a("HELD", "2026-11-20")),
+      L(5, "ADVANCED", 2, a("CANCELLED")),
+      L(4, "ADVANCED", 1, a("SCHEDULED", "2027-02-02")),
+    ];
+    const out = buildCourseFinalSummary(lessons)!;
+    expect(out.BASIC.heldCount).toBe(1);
+    expect(out.BASIC.upcoming.map((u) => u.lessonId)).toEqual([3]);
+    expect(out.ADVANCED.cancelled).toEqual([{ position: 2, title: "L5" }]);
+    expect(out.ADVANCED.upcoming.map((u) => u.lessonId)).toEqual([4]);
+    expect(buildCourseFinalSummary([...lessons].reverse())).toEqual(out);
+  });
+});

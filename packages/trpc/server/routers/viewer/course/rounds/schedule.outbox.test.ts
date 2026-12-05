@@ -91,6 +91,47 @@ describe("confirm outbox", () => {
     }
   });
 
+  it("the confirm that fixes the LAST lesson carries the whole-course state in the same single row", async () => {
+    const { proposeScheduleHandler, confirmScheduleHandler } = await import("./schedule.handler");
+    fixtures();
+    prismaMock.phaseSchedulingRound.updateMany.mockResolvedValue({ count: 1 });
+    const base = prismaMock.courseLesson.findMany.getMockImplementation()!;
+    const d = (s: string) => new Date(`${s}T00:00:00Z`);
+    prismaMock.courseLesson.findMany.mockImplementation((args?: { select?: { phase?: boolean } }) =>
+      args?.select?.phase
+        ? Promise.resolve([
+            { id: 10, phase: "BASIC", position: 1, title: "Day 1", assignment: { date: d("2026-11-20"), startTime: dbTime(600), endTime: dbTime(690), status: "HELD" } },
+            { id: 11, phase: "BASIC", position: 2, title: "Day 2", assignment: { date: d("2027-01-05"), startTime: dbTime(600), endTime: dbTime(690), status: "SCHEDULED" } },
+            { id: 20, phase: "ADVANCED", position: 1, title: "Adv 1", assignment: { date: d("2027-02-02"), startTime: dbTime(900), endTime: dbTime(990), status: "SCHEDULED" } },
+          ])
+        : base(args)
+    );
+    const p = await proposeScheduleHandler({ ctx, input: { cohortId: 1, phase: "BASIC" } });
+    await confirmScheduleHandler({ ctx, input: { cohortId: 1, phase: "BASIC", proposalHash: p.proposalHash } });
+    const rows = prismaMock.courseOutboxNotice.createMany.mock.calls[0][0].data;
+    expect(rows).toHaveLength(2); // still one row per recipient, not two kinds
+    for (const row of rows) {
+      expect(row.kind).toBe("CONFIRM_SUMMARY");
+      expect(row.payload.scope).toBe("COURSE_FINAL");
+      expect(row.payload.course.BASIC.heldCount).toBe(1);
+      expect(row.payload.course.ADVANCED.upcoming).toEqual([
+        { lessonId: 20, position: 1, title: "Adv 1", date: "2027-02-02", startMin: 900, endMin: 990 },
+      ]);
+    }
+  });
+
+  it("an unscheduled lesson elsewhere in the cohort keeps the row a plain phase summary", async () => {
+    const { proposeScheduleHandler, confirmScheduleHandler } = await import("./schedule.handler");
+    fixtures();
+    prismaMock.phaseSchedulingRound.updateMany.mockResolvedValue({ count: 1 });
+    const p = await proposeScheduleHandler({ ctx, input: { cohortId: 1, phase: "BASIC" } });
+    await confirmScheduleHandler({ ctx, input: { cohortId: 1, phase: "BASIC", proposalHash: p.proposalHash } });
+    for (const row of prismaMock.courseOutboxNotice.createMany.mock.calls[0][0].data) {
+      expect(row.payload.scope).toBeUndefined();
+      expect(row.payload.course).toBeUndefined();
+    }
+  });
+
   it("writes nothing when the confirm CAS loses (reschedule landed)", async () => {
     const { proposeScheduleHandler, confirmScheduleHandler } = await import("./schedule.handler");
     fixtures();
