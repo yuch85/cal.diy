@@ -15,6 +15,7 @@ import {
 } from "../lib/assignSlots";
 import { getOrCreateRound, requireInstructor } from "../lib/auth";
 import { instantOrderKey, nowInCohort } from "../lib/cohortTime";
+import { getInstructorCalendarBusy } from "../lib/instructorCalendarBusy";
 import { mapSerializationConflict } from "../lib/txErrors";
 import { planConfirmSummaryNotices, readCourseFinalSummary, writeOutbox } from "../lib/outbox";
 import { dateToDbDate } from "../lib/setPhaseAvailabilityForMembership";
@@ -79,10 +80,20 @@ async function splitHeldLessons(cohortId: number, phase: "BASIC" | "ADVANCED", d
 export const proposeScheduleHandler = async ({ ctx, input }: Ctx & { input: TProposeScheduleInputSchema }) => {
   await requireInstructor(input.cohortId, ctx.user.id);
   const { remaining, minOrder, busy } = await splitHeldLessons(input.cohortId, input.phase, prisma);
+  // Instructor's connected-calendar busy times bound the solver too
+  // (PRD req 13/44: calendar conflicts are flagged and those slots are
+  // not offered). The pool bounds the freebusy query range; the solver
+  // recomputes the same pool inside computePhaseAssignment.
+  const pool = await computeCommonPool(input.cohortId, input.phase, prisma);
+  const calendarBusy = await getInstructorCalendarBusy(
+    input.cohortId,
+    ctx.user.id,
+    pool.map((e) => e.date)
+  );
   const assignment = await computePhaseAssignment(input.cohortId, input.phase, {
     lessonsToAssign: remaining.map((l) => l.id),
     minOrder,
-    busy,
+    busy: [...busy, ...calendarBusy],
   });
   const round = await getOrCreateRound(input.cohortId, input.phase);
   if (!assignment) {
@@ -126,6 +137,18 @@ export const proposeScheduleHandler = async ({ ctx, input }: Ctx & { input: TPro
 export const confirmScheduleHandler = async ({ ctx, input }: Ctx & { input: TConfirmScheduleInputSchema }) => {
   await requireInstructor(input.cohortId, ctx.user.id);
 
+  // Connected-calendar busy times are fetched BEFORE the serializable
+  // transaction: an external API call must never sit inside it. The
+  // query range covers every candidate date - the common pool plus any
+  // explicit override slot dates from the input. No connected calendar
+  // or a fetch failure degrades to an empty list (graceful no-op).
+  const preReadPool = await computeCommonPool(input.cohortId, input.phase, prisma);
+  const calendarBusy = await getInstructorCalendarBusy(
+    input.cohortId,
+    ctx.user.id,
+    [...preReadPool.map((e) => e.date), ...(input.slots ?? []).map((s) => s.date)]
+  );
+
   // Serializable: validation reads and the write see one consistent
   // snapshot; the CAS on (id, revision, state) aborts if a reschedule or
   // another confirm landed instead of clobbering the newer round state,
@@ -142,6 +165,16 @@ export const confirmScheduleHandler = async ({ ctx, input }: Ctx & { input: TCon
           throw new TRPCError({
             code: "BAD_REQUEST",
             message: `${label}: overlaps a held session on ${a.date} (${hit.startMin}-${hit.endMin})`,
+          });
+        }
+        // A slot overlapping the instructor's connected calendar is not
+        // confirmable, even as an explicit override - it would
+        // double-book the instructor.
+        const calendarHit = calendarBusy.find((b) => b.date === a.date && intervalsOverlap(a, b));
+        if (calendarHit) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: `${label}: overlaps a busy event on the instructor's connected calendar on ${a.date} (${calendarHit.startMin}-${calendarHit.endMin})`,
           });
         }
       };
@@ -295,7 +328,7 @@ export const confirmScheduleHandler = async ({ ctx, input }: Ctx & { input: TCon
         const computed = await computePhaseAssignment(
           input.cohortId,
           input.phase,
-          { lessonsToAssign: remaining.map((l) => l.id), minOrder, busy },
+          { lessonsToAssign: remaining.map((l) => l.id), minOrder, busy: [...busy, ...calendarBusy] },
           db
         );
         if (!computed) {
@@ -309,7 +342,7 @@ export const confirmScheduleHandler = async ({ ctx, input }: Ctx & { input: TCon
           throw new TRPCError({
             code: "CONFLICT",
             message:
-              "The proposed set changed since you reviewed it (responses were updated); propose again and review the new set",
+              "The proposed set changed since you reviewed it (responses or the instructor's connected calendar were updated); propose again and review the new set",
           });
         }
         result = computed;

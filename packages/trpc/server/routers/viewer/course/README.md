@@ -56,6 +56,14 @@ re-flow around the revised dates, keeping phase and position.
 - No two sessions overlap in real time: assignments (default or
   override) are checked by actual start/end against held sessions and
   against each other, not just by chronological ordering.
+- The instructor's connected calendars (e.g. Google Calendar, PRD req
+  13 + 44) bound scheduling: any candidate slot - solver proposal or
+  explicit admin override - overlapping a busy event on the
+  instructor's connected calendar is rejected (never silently
+  double-books the instructor). Busy times are read through cal.com's
+  own CalendarManager freebusy path, never a direct Google call.
+  Graceful no-op: with no connected calendar, or when a calendar fetch
+  fails, scheduling behaves exactly as if the feature were absent.
 - Observers never shape the common pool unless the instructor marks them
   required for a lesson (`LessonRequiredAttendee`); a required observer
   constrains only that lesson's assigned slot.

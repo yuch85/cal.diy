@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+const getBusyCalendarTimesMock = vi.fn();
+
 const prismaMock = {
   courseMembership: { findFirst: vi.fn(), findMany: vi.fn() },
   courseCohort: { findUnique: vi.fn() },
@@ -11,6 +13,8 @@ const prismaMock = {
   phaseTimeProposal: { findMany: vi.fn() },
   phaseTimeProposalResponse: { findMany: vi.fn() },
   lessonAssignment: { deleteMany: vi.fn(), create: vi.fn() },
+  credential: { findMany: vi.fn() },
+  selectedCalendar: { findMany: vi.fn() },
   $transaction: vi.fn(async (arg: unknown, _opts?: unknown) => {
     if (Array.isArray(arg)) return Promise.all(arg);
     return (arg as (p: typeof prismaMock) => unknown)(prismaMock);
@@ -20,6 +24,14 @@ const prismaMock = {
 vi.mock("@calcom/prisma", () => ({
   prisma: prismaMock,
   default: prismaMock,
+}));
+
+vi.mock("@calcom/features/calendars/lib/CalendarManager", () => ({
+  getBusyCalendarTimes: getBusyCalendarTimesMock,
+}));
+
+vi.mock("@calcom/lib/logger", () => ({
+  default: { getSubLogger: () => ({ warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() }) },
 }));
 
 const ctx = { user: { id: 7 } };
@@ -51,6 +63,11 @@ function baseFixtures() {
   ]);
   prismaMock.phaseTimeProposal.findMany.mockResolvedValue([]);
   prismaMock.phaseTimeProposalResponse.findMany.mockResolvedValue([]);
+  // No connected calendar by default: calendar busy is a graceful no-op
+  // and every existing test exercises exactly that path.
+  prismaMock.credential.findMany.mockResolvedValue([]);
+  prismaMock.selectedCalendar.findMany.mockResolvedValue([]);
+  getBusyCalendarTimesMock.mockResolvedValue({ success: true, data: [] });
 }
 
 describe("schedule handlers", () => {
@@ -515,5 +532,72 @@ describe("schedule handlers", () => {
       },
     });
     expect(ok.assignment[1]).toMatchObject({ startMin: 780, endMin: 870, proposalId: 42 });
+  });
+
+  function withConnectedCalendar(busyData: { start: string; end: string }[]) {
+    prismaMock.credential.findMany.mockResolvedValue([{ id: 9, type: "google_calendar", invalid: false }]);
+    prismaMock.selectedCalendar.findMany.mockResolvedValue([{ externalId: "primary", integration: "google_calendar" }]);
+    getBusyCalendarTimesMock.mockResolvedValue({ success: true, data: busyData });
+  }
+
+  it("propose skips slots overlapping the instructor's connected calendar (PRD req 13/44)", async () => {
+    const { proposeScheduleHandler } = await import("./schedule.handler");
+    baseFixtures();
+    lessonsFixture = [
+      { id: 10, position: 1, title: "Day 1", length: 90, assignment: null, requiredAttendees: [] },
+      { id: 11, position: 2, title: "Day 2", length: 90, assignment: null, requiredAttendees: [] },
+    ];
+    prismaMock.phaseAvailability.findMany.mockResolvedValue([
+      { membershipId: 1, date: new Date("2027-01-05T00:00:00Z"), slot: "AM" },
+      { membershipId: 1, date: new Date("2027-01-06T00:00:00Z"), slot: "AM" },
+      { membershipId: 1, date: new Date("2027-01-07T00:00:00Z"), slot: "AM" },
+    ]);
+    // Busy 10:00-11:00 SGT on Jan 5 = 02:00-03:00 UTC: blocks the AM slot.
+    withConnectedCalendar([{ start: "2027-01-05T02:00:00Z", end: "2027-01-05T03:00:00Z" }]);
+    prismaMock.phaseSchedulingRound.findUnique.mockResolvedValue({ id: 3, revision: 1, state: "COLLECTING" });
+    prismaMock.phaseSchedulingRound.updateMany.mockResolvedValue({ count: 1 });
+    const r = await proposeScheduleHandler({ ctx, input: { cohortId: 1, phase: "BASIC" } });
+    expect(r.proposal.map((a) => a.date)).toEqual(["2027-01-06", "2027-01-07"]);
+    // Control: same marks with no calendar busy picks Jan 5 + Jan 6.
+    prismaMock.phaseSchedulingRound.findUnique.mockResolvedValue({ id: 3, revision: 1, state: "COLLECTING" });
+    getBusyCalendarTimesMock.mockResolvedValue({ success: true, data: [] });
+    const ok = await proposeScheduleHandler({ ctx, input: { cohortId: 1, phase: "BASIC" } });
+    expect(ok.proposal.map((a) => a.date)).toEqual(["2027-01-05", "2027-01-06"]);
+  });
+
+  it("confirm override rejects a slot overlapping the instructor's connected calendar", async () => {
+    const { confirmScheduleHandler } = await import("./schedule.handler");
+    baseFixtures();
+    lessonsFixture = [
+      { id: 10, position: 1, title: "Day 1", length: 90, assignment: null, requiredAttendees: [] },
+      { id: 11, position: 2, title: "Day 2", length: 90, assignment: null, requiredAttendees: [] },
+    ];
+    withConnectedCalendar([{ start: "2027-01-05T02:00:00Z", end: "2027-01-05T03:00:00Z" }]);
+    await expect(
+      confirmScheduleHandler({
+        ctx,
+        input: {
+          cohortId: 1,
+          phase: "BASIC",
+          slots: [
+            { lessonId: 10, date: "2027-01-05", slot: "AM" },
+            { lessonId: 11, date: "2027-01-06", slot: "AM" },
+          ],
+        },
+      })
+    ).rejects.toMatchObject({ code: "BAD_REQUEST", message: expect.stringContaining("connected calendar") });
+    expect(prismaMock.lessonAssignment.create).not.toHaveBeenCalled();
+  });
+
+  it("a calendar fetch failure never blocks scheduling (graceful no-op)", async () => {
+    const { proposeScheduleHandler } = await import("./schedule.handler");
+    baseFixtures();
+    prismaMock.credential.findMany.mockResolvedValue([{ id: 9, type: "google_calendar", invalid: false }]);
+    prismaMock.selectedCalendar.findMany.mockResolvedValue([{ externalId: "primary", integration: "google_calendar" }]);
+    getBusyCalendarTimesMock.mockRejectedValue(new Error("google down"));
+    prismaMock.phaseSchedulingRound.findUnique.mockResolvedValue({ id: 3, revision: 1, state: "COLLECTING" });
+    prismaMock.phaseSchedulingRound.updateMany.mockResolvedValue({ count: 1 });
+    const r = await proposeScheduleHandler({ ctx, input: { cohortId: 1, phase: "BASIC" } });
+    expect(r.proposal).toHaveLength(2);
   });
 });
