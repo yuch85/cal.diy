@@ -5,7 +5,7 @@ const prismaMock = {
   coursePhaseOpening: { findUnique: vi.fn() },
   courseCohort: { findUnique: vi.fn() },
   phaseSchedulingRound: { upsert: vi.fn() },
-  phaseAvailability: { deleteMany: vi.fn(), createMany: vi.fn() },
+  phaseAvailability: { findMany: vi.fn(), deleteMany: vi.fn(), createMany: vi.fn() },
   phaseOfferedDate: { findMany: vi.fn() },
   $transaction: vi.fn(async (arg: unknown) => {
     if (Array.isArray(arg)) return Promise.all(arg);
@@ -26,6 +26,7 @@ function happyPath() {
   prismaMock.courseParticipantLink.update.mockResolvedValue(liveLink);
   prismaMock.coursePhaseOpening.findUnique.mockResolvedValue({ id: 1 });
   prismaMock.phaseSchedulingRound.upsert.mockResolvedValue({ id: 3, revision: 2 });
+  prismaMock.phaseAvailability.findMany.mockResolvedValue([]);
   prismaMock.phaseAvailability.deleteMany.mockResolvedValue({ count: 1 });
   prismaMock.phaseAvailability.createMany.mockResolvedValue({ count: 2 });
   prismaMock.phaseOfferedDate.findMany.mockResolvedValue([]); // no instructor-defined set: marking open
@@ -79,11 +80,212 @@ describe("participant link flow", () => {
     const { participantSetAvailabilityHandler } = await import("./setAvailability.handler");
     happyPath();
     await expect(
-      participantSetAvailabilityHandler({ input: { ...input, marks: [{ date: "2027-01-02", slot: "AM" as const }] } }) // Saturday
+      participantSetAvailabilityHandler({
+        input: { ...input, marks: [{ date: "2027-01-02", slot: "AM" as const }] },
+      }) // Saturday
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
     await expect(
-      participantSetAvailabilityHandler({ input: { ...input, marks: [{ date: "2020-01-06", slot: "AM" as const }] } })
+      participantSetAvailabilityHandler({
+        input: { ...input, marks: [{ date: "2020-01-06", slot: "AM" as const }] },
+      })
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(prismaMock.phaseAvailability.createMany).not.toHaveBeenCalled();
+  });
+
+  it("diffs marks inside the offered set and preserves out-of-set marks", async () => {
+    const { participantSetAvailabilityHandler } = await import("./setAvailability.handler");
+    happyPath();
+    prismaMock.phaseOfferedDate.findMany.mockResolvedValue([
+      { date: new Date("2027-01-05T00:00:00.000Z") },
+      { date: new Date("2027-01-06T00:00:00.000Z") },
+    ]);
+    const storedMarks = [
+      {
+        cohortId: 1,
+        phase: "BASIC",
+        membershipId: 55,
+        revision: 2,
+        date: new Date("2027-01-05T00:00:00.000Z"),
+        slot: "AM",
+      },
+      {
+        cohortId: 1,
+        phase: "BASIC",
+        membershipId: 55,
+        revision: 2,
+        date: new Date("2027-01-05T00:00:00.000Z"),
+        slot: "PM",
+      },
+      {
+        cohortId: 1,
+        phase: "BASIC",
+        membershipId: 55,
+        revision: 2,
+        date: new Date("2027-01-06T00:00:00.000Z"),
+        slot: "PM",
+      },
+      {
+        cohortId: 1,
+        phase: "BASIC",
+        membershipId: 55,
+        revision: 2,
+        date: new Date("2027-01-07T00:00:00.000Z"),
+        slot: "PM",
+      },
+      {
+        cohortId: 2,
+        phase: "BASIC",
+        membershipId: 55,
+        revision: 2,
+        date: new Date("2027-01-05T00:00:00.000Z"),
+        slot: "PM",
+      },
+      {
+        cohortId: 1,
+        phase: "ADVANCED",
+        membershipId: 55,
+        revision: 2,
+        date: new Date("2027-01-05T00:00:00.000Z"),
+        slot: "PM",
+      },
+      {
+        cohortId: 1,
+        phase: "BASIC",
+        membershipId: 56,
+        revision: 2,
+        date: new Date("2027-01-05T00:00:00.000Z"),
+        slot: "PM",
+      },
+      {
+        cohortId: 1,
+        phase: "BASIC",
+        membershipId: 55,
+        revision: 1,
+        date: new Date("2027-01-05T00:00:00.000Z"),
+        slot: "PM",
+      },
+    ];
+    prismaMock.phaseAvailability.findMany = vi.fn(
+      async ({
+        where,
+      }: {
+        where: { cohortId: number; phase: string; membershipId: number; revision: number };
+      }) =>
+        storedMarks.filter(
+          (mark) =>
+            mark.cohortId === where.cohortId &&
+            mark.phase === where.phase &&
+            mark.membershipId === where.membershipId &&
+            mark.revision === where.revision
+        )
+    );
+    prismaMock.phaseAvailability.deleteMany.mockImplementation(
+      async ({
+        where,
+      }: {
+        where: {
+          cohortId: number;
+          phase: string;
+          membershipId: number;
+          revision: number;
+          OR: { date: Date; slot: string }[];
+        };
+      }) => {
+        const deleted = storedMarks.filter(
+          (mark) =>
+            mark.cohortId === where.cohortId &&
+            mark.phase === where.phase &&
+            mark.membershipId === where.membershipId &&
+            mark.revision === where.revision &&
+            (where.OR === undefined ||
+              where.OR.some((item) => item.date.getTime() === mark.date.getTime() && item.slot === mark.slot))
+        );
+        for (const mark of deleted) storedMarks.splice(storedMarks.indexOf(mark), 1);
+        return { count: deleted.length };
+      }
+    );
+    prismaMock.phaseAvailability.createMany.mockImplementation(
+      async ({ data }: { data: typeof storedMarks }) => {
+        storedMarks.push(...data);
+        return { count: data.length };
+      }
+    );
+
+    const result = await participantSetAvailabilityHandler({
+      input: {
+        ...input,
+        marks: [
+          { date: "2027-01-05", slot: "AM" as const },
+          { date: "2027-01-06", slot: "PM" as const },
+          { date: "2027-01-06", slot: "AM" as const },
+        ],
+      },
+    });
+
+    expect(result).toEqual({ count: 3 });
+    expect(
+      storedMarks
+        .map(({ cohortId, phase, membershipId, revision, date, slot }) => [
+          cohortId,
+          phase,
+          membershipId,
+          revision,
+          date.toISOString().slice(0, 10),
+          slot,
+        ])
+        .sort((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right)))
+    ).toEqual(
+      [
+        [1, "BASIC", 55, 2, "2027-01-05", "AM"],
+        [1, "BASIC", 55, 2, "2027-01-06", "PM"],
+        [1, "BASIC", 55, 2, "2027-01-07", "PM"],
+        [1, "BASIC", 55, 2, "2027-01-06", "AM"],
+        [2, "BASIC", 55, 2, "2027-01-05", "PM"],
+        [1, "ADVANCED", 55, 2, "2027-01-05", "PM"],
+        [1, "BASIC", 56, 2, "2027-01-05", "PM"],
+        [1, "BASIC", 55, 1, "2027-01-05", "PM"],
+      ].sort((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right)))
+    );
+    expect(prismaMock.phaseAvailability.deleteMany).toHaveBeenCalledWith({
+      where: {
+        cohortId: 1,
+        phase: "BASIC",
+        membershipId: 55,
+        revision: 2,
+        OR: [{ date: new Date("2027-01-05T00:00:00.000Z"), slot: "PM" }],
+      },
+    });
+  });
+
+  it("validates against the offered dates read with the save transaction", async () => {
+    const { participantSetAvailabilityHandler } = await import("./setAvailability.handler");
+    happyPath();
+    let inTransaction = false;
+    let offeredReadInTransaction = false;
+    prismaMock.phaseOfferedDate.findMany.mockImplementation(async () => {
+      if (inTransaction) {
+        offeredReadInTransaction = true;
+        return [{ date: new Date("2027-01-05T00:00:00.000Z") }];
+      }
+      // This is what a stale pre-transaction read would have seen.
+      return [{ date: new Date("2027-01-05T00:00:00.000Z") }, { date: new Date("2027-01-06T00:00:00.000Z") }];
+    });
+    prismaMock.$transaction.mockImplementation(async (arg: unknown) => {
+      if (Array.isArray(arg)) return Promise.all(arg);
+      inTransaction = true;
+      try {
+        return await (arg as (p: typeof prismaMock) => Promise<unknown>)(prismaMock);
+      } finally {
+        inTransaction = false;
+      }
+    });
+
+    await expect(
+      participantSetAvailabilityHandler({
+        input: { ...input, marks: [{ date: "2027-01-06", slot: "AM" as const }] },
+      })
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(offeredReadInTransaction).toBe(true);
     expect(prismaMock.phaseAvailability.createMany).not.toHaveBeenCalled();
   });
 
@@ -92,10 +294,14 @@ describe("participant link flow", () => {
     happyPath();
     prismaMock.phaseOfferedDate.findMany.mockResolvedValue([{ date: new Date("2027-01-05T00:00:00Z") }]);
     await expect(
-      participantSetAvailabilityHandler({ input: { ...input, marks: [{ date: "2027-01-06", slot: "AM" as const }] } })
+      participantSetAvailabilityHandler({
+        input: { ...input, marks: [{ date: "2027-01-06", slot: "AM" as const }] },
+      })
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
     // control: a mark inside the set writes
-    await participantSetAvailabilityHandler({ input: { ...input, marks: [{ date: "2027-01-05", slot: "AM" as const }] } });
+    await participantSetAvailabilityHandler({
+      input: { ...input, marks: [{ date: "2027-01-05", slot: "AM" as const }] },
+    });
     expect(prismaMock.phaseAvailability.createMany).toHaveBeenCalled();
   });
 
