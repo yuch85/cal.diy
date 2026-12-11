@@ -23,12 +23,13 @@ and a body of the form {"json": <input>}. Results are in result.data.json.
 Machine-readable contract (no token inside): ${origin}/course/participant-openapi.json
 
 1. dashboard, input {}. Returns the student's sessions, proposals and a
-   "marking" board: marking.datesByPhase[phase] lists the dates that can be
-   marked, marking.myMarks holds the marks already saved, marking.provisional
-   says whether the instructor has set the offered dates yet.
-2. setAvailability, input {"phase": "BASIC" | "ADVANCED", "marks": [{"date": "YYYY-MM-DD", "slot": "AM" | "PM"}]}.
-   This REPLACES all of the student's marks for that phase, so always send the
-   complete list. Send only dates listed in marking.datesByPhase.
+   "marking" board: marking.eligibleDates lists each visible date and its
+   eligible open phases; marking.myMarks is the saved date/slot selection
+   across phases. marking.provisional still describes each phase's date source.
+2. setAvailability, input {"changes": [{"date": "YYYY-MM-DD", "slot": "AM" | "PM", "op": "add" | "remove"}]}.
+   Send only the user's date/slot changes from marking.eligibleDates. A selection
+   applies to every eligible open phase; remove unchecks it across non-terminal
+   phases. Retry once with a fresh dashboard after CONFLICT.
    AM is 10:00-11:30 and PM is 15:00-16:30, cohort timezone (Singapore).
    A mark means "I am free then". Marking both AM and PM on one day means
    either works; it does not mean two sessions that day. Mark more dates than

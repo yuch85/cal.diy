@@ -1,18 +1,17 @@
 import { z } from "zod";
 
-export const ZSetMineInputSchema = z.object({
-  cohortId: z.number().int(),
-  phase: z.enum(["BASIC", "ADVANCED"]),
-  // (date, AM|PM) pairs. AM = 10:00-11:30, PM = 15:00-16:30 cohort
-  // timezone. Marking both on one date says either block works; the two
-  // marks are alternatives, never consent to two sessions that day.
-  marks: z
-    .array(
-      z.object({
-        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-        slot: z.enum(["AM", "PM"]),
-      })
-    )
-    .max(200),
-});
+const mark = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), slot: z.enum(["AM", "PM"]) });
+const change = z.object({ ...mark.shape, op: z.enum(["add", "remove"]) });
+
+export const ZSetMineInputSchema = z
+  .object({
+    cohortId: z.number().int(),
+    // Legacy per-phase full-set save retained during the single-grid API transition.
+    phase: z.enum(["BASIC", "ADVANCED"]).optional(),
+    marks: z.array(mark).max(200).optional(),
+    changes: z.array(change).max(400).optional(),
+  })
+  .refine((input) => (input.changes != null) !== (input.phase != null && input.marks != null), {
+    message: "Provide either changes or a legacy phase and marks set",
+  });
 export type TSetMineInputSchema = z.infer<typeof ZSetMineInputSchema>;

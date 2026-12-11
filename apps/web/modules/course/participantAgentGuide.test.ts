@@ -15,8 +15,9 @@ describe("participantAgentGuide", () => {
     const ops = Object.keys(generateParticipantOpenApi().paths).map((p) => p.split("/").pop() as string);
     for (const op of ops) expect(g).toContain(op);
   });
-  it("states replace-all and the slot times", () => {
-    expect(g).toMatch(/REPLACES all/);
+  it("states change-based saves and the slot times", () => {
+    expect(g).toContain('"changes"');
+    expect(g).toContain('"op": "add" | "remove"');
     expect(g).toContain("10:00-11:30");
     expect(g).toContain("15:00-16:30");
   });

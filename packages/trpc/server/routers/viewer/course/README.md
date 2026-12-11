@@ -116,7 +116,7 @@ Public (bearer token):
 | Procedure | Notes |
 | --- | --- |
 | `publicViewer.course.dashboard` | same data as `cohorts.myDashboard` |
-| `publicViewer.course.setAvailability` | `{token, phase, marks}`; same gates |
+| `publicViewer.course.setAvailability` | `{token, changes}`; one date-slot diff applies to every eligible open phase. Legacy `{token, phase, marks}` remains during transition. |
 | `publicViewer.course.respondToProposal` | `{token, proposalId, available}`; cross-cohort ids NOT_FOUND |
 
 ## Dashboard semantics

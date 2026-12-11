@@ -1,14 +1,13 @@
 import { TRPCError } from "@trpc/server";
 
-import { getOrCreateRound, requirePhaseOpen } from "../../viewer/course/lib/auth";
-import { setPhaseAvailabilityForMembership } from "../../viewer/course/lib/setPhaseAvailabilityForMembership";
+import { requirePhaseOpen } from "../../viewer/course/lib/auth";
+import { setAvailabilityForMembership } from "../../viewer/course/lib/setPhaseAvailabilityForMembership";
 
 import { resolveParticipantLink } from "./lib";
 import type { TParticipantSetAvailabilityInputSchema } from "./schemas";
 
-// Account-less participants submit phase-wide availability through their
-// bearer link. Same gates as the session flow: phase must be open,
-// replace-all at the current round revision.
+// Account-less participants submit a change batch through their bearer
+// link. Legacy per-phase full-set inputs remain accepted during transition.
 export const participantSetAvailabilityHandler = async ({
   input,
 }: {
@@ -20,14 +19,10 @@ export const participantSetAvailabilityHandler = async ({
     // dangling reference, never a normal path.
     throw new TRPCError({ code: "UNAUTHORIZED", message: "This link is invalid or has expired" });
   }
-  await requirePhaseOpen(link.membership.cohortId, input.phase);
-  const round = await getOrCreateRound(link.membership.cohortId, input.phase);
-
-  return setPhaseAvailabilityForMembership({
+  if (input.phase) await requirePhaseOpen(link.membership.cohortId, input.phase);
+  return setAvailabilityForMembership({
     cohortId: link.membership.cohortId,
-    phase: input.phase,
     membershipId: link.membershipId,
-    revision: round.revision,
-    marks: input.marks,
+    ...(input.phase && input.marks ? { phase: input.phase, marks: input.marks } : { changes: input.changes }),
   });
 };

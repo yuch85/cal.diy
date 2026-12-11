@@ -146,21 +146,36 @@ describe("getDashboardForMembership", () => {
             phase: "BASIC",
             position: 1,
             title: "Day 1",
-            assignment: { date: day("2027-01-05"), startTime: time("10:00"), endTime: time("11:30"), status: "HELD" },
+            assignment: {
+              date: day("2027-01-05"),
+              startTime: time("10:00"),
+              endTime: time("11:30"),
+              status: "HELD",
+            },
           },
           {
             id: 11,
             phase: "BASIC",
             position: 2,
             title: "Day 2",
-            assignment: { date: day("2027-01-06"), startTime: time("10:00"), endTime: time("11:30"), status: "CANCELLED" },
+            assignment: {
+              date: day("2027-01-06"),
+              startTime: time("10:00"),
+              endTime: time("11:30"),
+              status: "CANCELLED",
+            },
           },
           {
             id: 12,
             phase: "BASIC",
             position: 3,
             title: "Day 3",
-            assignment: { date: day("2027-01-07"), startTime: time("10:00"), endTime: time("11:30"), status: "SCHEDULED" },
+            assignment: {
+              date: day("2027-01-07"),
+              startTime: time("10:00"),
+              endTime: time("11:30"),
+              status: "SCHEDULED",
+            },
           },
         ],
       })
@@ -180,7 +195,9 @@ describe("getDashboardForMembership", () => {
   });
 
   it("exposes a weekday marking window and the membership's current-revision marks only", async () => {
-    const { getDashboardForMembership, MARKING_WINDOW_MAX_DATES } = await import("./getDashboardForMembership");
+    const { getDashboardForMembership, MARKING_WINDOW_MAX_DATES } = await import(
+      "./getDashboardForMembership"
+    );
     prismaMock.courseMembership.findUnique.mockResolvedValue({ id: 55, cohortId: 1 });
     prismaMock.courseCohort.findUnique.mockResolvedValue(cohortWith());
     mockNoProposals();
@@ -199,7 +216,53 @@ describe("getDashboardForMembership", () => {
       const { SG_PUBLIC_HOLIDAYS } = await import("./sgHolidays");
       expect(SG_PUBLIC_HOLIDAYS).not.toContain(d); // no public holidays in the provisional window
     }
-    expect(dash.marking.myMarks.BASIC).toEqual([{ date: "2027-01-05", slot: "AM" }]);
+    expect(dash.marking.myMarks).toEqual([{ date: "2027-01-05", slot: "AM" }]);
+    expect(dash.marking.eligibleDates[0]).toMatchObject({ phases: ["BASIC"], editable: true });
+  });
+
+  it("keeps a stored COMMON_FOUND phase editable", async () => {
+    const { getDashboardForMembership } = await import("./getDashboardForMembership");
+    prismaMock.courseMembership.findUnique.mockResolvedValue({ id: 55, cohortId: 1 });
+    prismaMock.courseCohort.findUnique.mockResolvedValue(
+      cohortWith({ rounds: [{ phase: "BASIC", revision: 2, state: "COMMON_FOUND" }] })
+    );
+    mockNoProposals();
+    prismaMock.phaseAvailability.count.mockResolvedValue(0);
+    prismaMock.phaseOfferedDate.findMany.mockResolvedValue([{ phase: "BASIC", date: day("2027-01-05") }]);
+    const dashboard = await getDashboardForMembership(1, 55);
+    expect(dashboard.marking.eligibleDates).toEqual([
+      { date: "2027-01-05", phases: ["BASIC"], editable: true },
+    ]);
+  });
+
+  it("includes terminal-phase marks in the grid but makes those dates read-only", async () => {
+    const { getDashboardForMembership } = await import("./getDashboardForMembership");
+    prismaMock.courseMembership.findUnique.mockResolvedValue({ id: 55, cohortId: 1 });
+    prismaMock.courseCohort.findUnique.mockResolvedValue(
+      cohortWith({
+        phaseOpenings: [{ phase: "BASIC" }, { phase: "ADVANCED" }],
+        rounds: [
+          { phase: "BASIC", revision: 2, state: "CONFIRMED" },
+          { phase: "ADVANCED", revision: 3, state: "COLLECTING" },
+        ],
+      })
+    );
+    mockNoProposals();
+    prismaMock.phaseAvailability.count.mockResolvedValue(1);
+    prismaMock.phaseOfferedDate.findMany.mockResolvedValue([
+      { phase: "BASIC", date: day("2027-01-05") },
+      { phase: "ADVANCED", date: day("2027-01-06") },
+    ]);
+    prismaMock.phaseAvailability.findMany.mockResolvedValue([
+      { phase: "BASIC", revision: 2, date: day("2027-01-05"), slot: "AM" },
+    ]);
+    const dashboard = await getDashboardForMembership(1, 55);
+    expect(dashboard.marking.myMarks).toEqual([{ date: "2027-01-05", slot: "AM" }]);
+    expect(dashboard.marking.eligibleDates).toEqual([
+      { date: "2027-01-05", phases: [], editable: false },
+      { date: "2027-01-06", phases: ["ADVANCED"], editable: true },
+    ]);
+    expect(dashboard.marking.lockedMarks).toEqual(["2027-01-05#AM"]);
   });
 
   it("uses instructor-defined offered dates as the marking universe when defined", async () => {
