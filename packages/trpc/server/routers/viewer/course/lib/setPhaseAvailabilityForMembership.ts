@@ -1,10 +1,9 @@
-import { TRPCError } from "@trpc/server";
-
 import { prisma } from "@calcom/prisma";
-
+import type { AvailabilitySlot, CoursePhase } from "@calcom/prisma/enums";
+import { TRPCError } from "@trpc/server";
 import { nowInCohort } from "./cohortTime";
 import { workingDayProblem } from "./sgHolidays";
-import type { AvailabilitySlot, CoursePhase } from "@calcom/prisma/enums";
+import { mapSerializationConflict } from "./txErrors";
 
 export type AvailabilityMark = {
   // YYYY-MM-DD, wall-clock in the cohort timezone.
@@ -17,11 +16,9 @@ export function dateToDbDate(date: string): Date {
   return new Date(Date.UTC(y, m - 1, d));
 }
 
-// Replace-all semantics for one participant's availability on one phase,
-// scoped to the CURRENT round revision: marks from older revisions are
-// preserved for audit and never touched here. Marks are (date, AM|PM)
-// pairs; duplicate marks in one submission are rejected, not silently
-// collapsed.
+// Marks are (date, AM|PM) pairs; duplicate marks in one submission are
+// rejected, not silently collapsed. A save replaces the submitted dates'
+// slots and leaves marks on every other date untouched.
 export async function setPhaseAvailabilityForMembership({
   cohortId,
   phase,
@@ -91,10 +88,46 @@ export async function setPhaseAvailabilityForMembership({
     slot: m.slot,
   }));
 
-  await prisma.$transaction([
-    prisma.phaseAvailability.deleteMany({ where: { cohortId, phase, membershipId, revision } }),
-    prisma.phaseAvailability.createMany({ data: rows }),
-  ]);
+  // A save is a diff within the membership/revision scope. When an offered
+  // set exists, only its dates are in the student's current selection
+  // domain; retain marks on dates removed from that set.
+  await mapSerializationConflict(() =>
+    prisma.$transaction(
+      async (tx) => {
+        const existing = await tx.phaseAvailability.findMany({
+          where: { cohortId, phase, membershipId, revision },
+          select: { date: true, slot: true },
+        });
+        const offeredDates = new Set(offered.map((o) => o.date.toISOString()));
+        const submittedKeys = new Set(rows.map((row) => `${row.date.toISOString()}#${row.slot}`));
+        const existingKeys = new Set(existing.map((row) => `${row.date.toISOString()}#${row.slot}`));
+        const deselected = existing.filter(
+          (row) =>
+            (offeredDates.size === 0 || offeredDates.has(row.date.toISOString())) &&
+            !submittedKeys.has(`${row.date.toISOString()}#${row.slot}`)
+        );
+        const newlySelected = rows.filter(
+          (row) => !existingKeys.has(`${row.date.toISOString()}#${row.slot}`)
+        );
+
+        if (deselected.length > 0) {
+          await tx.phaseAvailability.deleteMany({
+            where: {
+              cohortId,
+              phase,
+              membershipId,
+              revision,
+              OR: deselected.map(({ date, slot }) => ({ date, slot })),
+            },
+          });
+        }
+        if (newlySelected.length > 0) {
+          await tx.phaseAvailability.createMany({ data: newlySelected });
+        }
+      },
+      { isolationLevel: "Serializable" }
+    )
+  );
 
   return { count: rows.length };
 }

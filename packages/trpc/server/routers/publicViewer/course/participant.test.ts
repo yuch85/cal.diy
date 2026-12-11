@@ -132,6 +132,38 @@ describe("participant link flow", () => {
         date: new Date("2027-01-07T00:00:00.000Z"),
         slot: "PM",
       },
+      {
+        cohortId: 2,
+        phase: "BASIC",
+        membershipId: 55,
+        revision: 2,
+        date: new Date("2027-01-05T00:00:00.000Z"),
+        slot: "PM",
+      },
+      {
+        cohortId: 1,
+        phase: "ADVANCED",
+        membershipId: 55,
+        revision: 2,
+        date: new Date("2027-01-05T00:00:00.000Z"),
+        slot: "PM",
+      },
+      {
+        cohortId: 1,
+        phase: "BASIC",
+        membershipId: 56,
+        revision: 2,
+        date: new Date("2027-01-05T00:00:00.000Z"),
+        slot: "PM",
+      },
+      {
+        cohortId: 1,
+        phase: "BASIC",
+        membershipId: 55,
+        revision: 1,
+        date: new Date("2027-01-05T00:00:00.000Z"),
+        slot: "PM",
+      },
     ];
     prismaMock.phaseAvailability.findMany = vi.fn(
       async ({
@@ -165,9 +197,8 @@ describe("participant link flow", () => {
             mark.phase === where.phase &&
             mark.membershipId === where.membershipId &&
             mark.revision === where.revision &&
-            (where.OR ?? []).some(
-              (item) => item.date.getTime() === mark.date.getTime() && item.slot === mark.slot
-            )
+            (where.OR === undefined ||
+              where.OR.some((item) => item.date.getTime() === mark.date.getTime() && item.slot === mark.slot))
         );
         for (const mark of deleted) storedMarks.splice(storedMarks.indexOf(mark), 1);
         return { count: deleted.length };
@@ -192,12 +223,29 @@ describe("participant link flow", () => {
     });
 
     expect(result).toEqual({ count: 3 });
-    expect(storedMarks.map(({ date, slot }) => [date.toISOString().slice(0, 10), slot])).toEqual([
-      ["2027-01-05", "AM"],
-      ["2027-01-06", "PM"],
-      ["2027-01-07", "PM"],
-      ["2027-01-06", "AM"],
-    ]);
+    expect(
+      storedMarks
+        .map(({ cohortId, phase, membershipId, revision, date, slot }) => [
+          cohortId,
+          phase,
+          membershipId,
+          revision,
+          date.toISOString().slice(0, 10),
+          slot,
+        ])
+        .sort((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right)))
+    ).toEqual(
+      [
+        [1, "BASIC", 55, 2, "2027-01-05", "AM"],
+        [1, "BASIC", 55, 2, "2027-01-06", "PM"],
+        [1, "BASIC", 55, 2, "2027-01-07", "PM"],
+        [1, "BASIC", 55, 2, "2027-01-06", "AM"],
+        [2, "BASIC", 55, 2, "2027-01-05", "PM"],
+        [1, "ADVANCED", 55, 2, "2027-01-05", "PM"],
+        [1, "BASIC", 56, 2, "2027-01-05", "PM"],
+        [1, "BASIC", 55, 1, "2027-01-05", "PM"],
+      ].sort((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right)))
+    );
     expect(prismaMock.phaseAvailability.deleteMany).toHaveBeenCalledWith({
       where: {
         cohortId: 1,
