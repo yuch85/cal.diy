@@ -5,20 +5,21 @@ export const ZParticipantTokenInputSchema = z.object({
 });
 export type TParticipantTokenInputSchema = z.infer<typeof ZParticipantTokenInputSchema>;
 
-export const ZParticipantSetAvailabilityInputSchema = z.object({
-  token: z.string().min(1),
-  phase: z.enum(["BASIC", "ADVANCED"]),
-  // (date, AM|PM) pairs; AM = 10:00-11:30, PM = 15:00-16:30 cohort
-  // timezone.
-  marks: z
-    .array(
-      z.object({
-        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-        slot: z.enum(["AM", "PM"]),
-      })
-    )
-    .max(200),
+const availabilityMark = z.object({
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  slot: z.enum(["AM", "PM"]),
 });
+const availabilityChange = z.object({ ...availabilityMark.shape, op: z.enum(["add", "remove"]) });
+export const ZParticipantSetAvailabilityInputSchema = z
+  .object({
+    token: z.string().min(1),
+    phase: z.enum(["BASIC", "ADVANCED"]).optional(),
+    marks: z.array(availabilityMark).max(200).optional(),
+    changes: z.array(availabilityChange).max(400).optional(),
+  })
+  .refine((input) => (input.changes != null) !== (input.phase != null && input.marks != null), {
+    message: "Provide either changes or a legacy phase and marks set",
+  });
 export type TParticipantSetAvailabilityInputSchema = z.infer<typeof ZParticipantSetAvailabilityInputSchema>;
 
 export const ZParticipantRespondToProposalInputSchema = z.object({
@@ -26,7 +27,9 @@ export const ZParticipantRespondToProposalInputSchema = z.object({
   proposalId: z.number().int(),
   available: z.boolean(),
 });
-export type TParticipantRespondToProposalInputSchema = z.infer<typeof ZParticipantRespondToProposalInputSchema>;
+export type TParticipantRespondToProposalInputSchema = z.infer<
+  typeof ZParticipantRespondToProposalInputSchema
+>;
 
 export const ZParticipantSetEmailInputSchema = z.object({
   token: z.string().min(1),

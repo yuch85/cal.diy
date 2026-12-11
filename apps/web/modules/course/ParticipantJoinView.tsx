@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { useParticipantApi } from "./participantApi";
 import styles from "./course-ink.module.css";
-import { MonthCalendar } from "./MonthCalendar";
+import { StudentAvailabilityGrid } from "./StudentAvailabilityGrid";
 
 type Phase = "BASIC" | "ADVANCED";
 type Slot = "AM" | "PM";
@@ -23,17 +23,15 @@ const markKey = (m: Mark) => `${m.date}#${m.slot}`;
 export default function ParticipantJoinView({ token }: { token: string }) {
   const { dashboard, setAvailability, respondToProposal, setEmail, confirmEmail } = useParticipantApi(token);
 
-  const [marks, setMarks] = useState<Record<Phase, Set<string>>>({ BASIC: new Set(), ADVANCED: new Set() });
-  const [saved, setSaved] = useState<string | null>(null);
+  const [marks, setMarks] = useState<Set<string>>(new Set());
+  const [saved, setSaved] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [emailDraft, setEmailDraft] = useState("");
   const [emailMsg, setEmailMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (!dashboard.data) return;
-    setMarks({
-      BASIC: new Set(dashboard.data.marking.myMarks.BASIC.map(markKey)),
-      ADVANCED: new Set(dashboard.data.marking.myMarks.ADVANCED.map(markKey)),
-    });
+    setMarks(new Set(dashboard.data.marking.myMarks.map(markKey)));
     setEmailDraft(dashboard.data.profile.email ?? "");
   }, [dashboard.data]);
 
@@ -66,28 +64,49 @@ export default function ParticipantJoinView({ token }: { token: string }) {
 
   const d = dashboard.data;
 
-  const toggle = (phase: Phase, m: Mark) => {
-    const key = markKey(m);
+  const toggle = (date: string, slot: Slot) => {
+    const key = `${date}#${slot}`;
     setMarks((prev) => {
-      const next = new Set(prev[phase]);
-      if (next.has(key)) {
-        next.delete(key);
-      } else {
-        next.add(key);
-      }
-      return { ...prev, [phase]: next };
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
     });
-    setSaved(null);
+    setSaved(false);
+    setSaveError(null);
   };
 
-  const save = async (phase: Phase) => {
-    const list: Mark[] = Array.from(marks[phase]).map((k) => {
-      const [date, slot] = k.split("#");
-      return { date, slot: slot as Slot };
+  const save = async () => {
+    setSaveError(null);
+    const baseline = new Set(d.marking.myMarks.map(markKey));
+    const changes = d.marking.eligibleDates.flatMap(({ date, editable }) => {
+      if (!editable) return [];
+      return (["AM", "PM"] as const).flatMap((slot) => {
+        const key = `${date}#${slot}`;
+        const was = baseline.has(key);
+        const now = marks.has(key);
+        return was === now ? [] : [{ date, slot, op: now ? ("add" as const) : ("remove" as const) }];
+      });
     });
-    await setAvailability.mutateAsync({ phase, marks: list });
-    setSaved(phase);
-    await dashboard.refetch();
+    try {
+      if (changes.length) await setAvailability.mutateAsync({ changes });
+      setSaved(true);
+      await dashboard.refetch();
+    } catch (error) {
+      const code = (error as { data?: { code?: string } })?.data?.code;
+      if (code === "CONFLICT") {
+        setSaveError(
+          "Someone changed this while you were editing. Reloaded the latest availability, please retry once."
+        );
+        await dashboard.refetch();
+      } else if (code === "BAD_REQUEST" && /closed|terminal|round/i.test((error as Error)?.message ?? "")) {
+        setSaveError(
+          "This availability round is closed. Your instructor will reopen it if more changes are needed."
+        );
+      } else {
+        setSaveError((error as Error)?.message ?? "Could not save availability. Please try again.");
+      }
+    }
   };
 
   const answerProposal = async (proposalId: number, available: boolean) => {
@@ -176,7 +195,9 @@ export default function ParticipantJoinView({ token }: { token: string }) {
                 This address is correct
               </button>
             )}
-            {d.profile.email && d.profile.emailConfirmed && <span className={styles.tag}>Email confirmed</span>}
+            {d.profile.email && d.profile.emailConfirmed && (
+              <span className={styles.tag}>Email confirmed</span>
+            )}
           </div>
           {emailMsg && <p className={styles.muted}>{emailMsg}</p>}
         </section>
@@ -187,7 +208,9 @@ export default function ParticipantJoinView({ token }: { token: string }) {
           {d.scheduled.length === 0 && <p className={styles.muted}>No sessions scheduled yet.</p>}
           {d.scheduled.length > 0 && (
             <p className={styles.muted}>
-              <a href={`/course/join/${encodeURIComponent(token)}/calendar.ics`} download="course-calendar.ics">
+              <a
+                href={`/course/join/${encodeURIComponent(token)}/calendar.ics`}
+                download="course-calendar.ics">
                 Add to your calendar (.ics)
               </a>
             </p>
@@ -206,7 +229,9 @@ export default function ParticipantJoinView({ token }: { token: string }) {
                   </a>
                 )}
                 {l.state === "HELD" && <span className={styles.tag}>Held</span>}
-                {l.state === "CANCELLED" && <span className={`${styles.tag} ${styles.tagCancelled}`}>Cancelled</span>}
+                {l.state === "CANCELLED" && (
+                  <span className={`${styles.tag} ${styles.tagCancelled}`}>Cancelled</span>
+                )}
               </span>
             </div>
           ))}
@@ -243,44 +268,27 @@ export default function ParticipantJoinView({ token }: { token: string }) {
           </section>
         )}
 
-        {openPhases.map((phase) => (
-          <section className={styles.section} key={phase}>
-            <h2 className={styles.sectionTitle}>{PHASE_LABEL[phase]} - your availability</h2>
-            <hr className={styles.hairline} />
-            {d.marking.provisional[phase] && (
-              <p className={styles.muted}>Provisional date window - your instructor has not set the offered dates yet.</p>
-            )}
-            {d.marking.provisional[phase] && d.marking.holidayListEndsAt && (
-              <div className={styles.notice} role="note">
-                Dates after {d.marking.holidayListEndsAt} are not shown. The Singapore public-holiday list ends then, so
-                later dates cannot be checked yet. Your instructor will add them once it is updated.
-              </div>
-            )}
-            {d.marking.datesByPhase[phase].length === 0 ? (
-              <p className={styles.muted}>
-                {d.marking.provisional[phase] && d.marking.holidayListEndsAt
-                  ? `No dates to show up to ${d.marking.holidayListEndsAt} - your instructor will add later ones.`
-                  : "No dates offered for this phase yet - your instructor will add them."}
-              </p>
-            ) : (
-              <MonthCalendar
-                dates={d.marking.datesByPhase[phase]}
-                marks={marks[phase]}
-                onToggle={(date, slot) => toggle(phase, { date, slot })}
-              />
-            )}
-            <div className={styles.actions}>
-              <button
-                className={styles.primary}
-                disabled={setAvailability.isPending || d.marking.datesByPhase[phase].length === 0}
-                onClick={() => save(phase)}>
-                Save availability
-              </button>
-              {saved === phase && <span className={styles.muted}>Saved.</span>}
-              {setAvailability.error && <span className={styles.muted}>Could not save - try again.</span>}
-            </div>
-          </section>
-        ))}
+        {openPhases.some((phase) => d.marking.provisional[phase] && d.marking.holidayListEndsAt) && (
+          <div className={styles.notice} role="note">
+            Dates after {d.marking.holidayListEndsAt} are not shown. The Singapore public-holiday list ends
+            then, so later dates cannot be checked yet. Your instructor will add them once it is updated.
+          </div>
+        )}
+        {openPhases.length > 0 && (
+          <StudentAvailabilityGrid
+            dates={d.marking.eligibleDates.map((day) => day.date)}
+            marks={marks}
+            lockedMarks={new Set(d.marking.lockedMarks)}
+            lockedDates={
+              new Set(d.marking.eligibleDates.filter((day) => !day.editable).map((day) => day.date))
+            }
+            saving={setAvailability.isPending}
+            error={saveError}
+            saved={saved}
+            onToggle={toggle}
+            onSave={save}
+          />
+        )}
 
         <div className={styles.folio}>
           <span>Angel Academy</span>

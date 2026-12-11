@@ -94,7 +94,9 @@ export type MarkingBoard = {
   holidayListEndsAt?: string;
   // This membership's marks at each phase's CURRENT round revision
   // (older revisions are audit-only after a reschedule).
-  myMarks: Record<"BASIC" | "ADVANCED", { date: string; slot: "AM" | "PM" }[]>;
+  myMarks: { date: string; slot: "AM" | "PM" }[];
+  eligibleDates: { date: string; phases: ("BASIC" | "ADVANCED")[]; editable: boolean }[];
+  lockedMarks: string[];
 };
 
 export type ParticipantDashboard = {
@@ -166,7 +168,13 @@ export async function getDashboardForMembership(
     const round = cohort.rounds.find((r) => r.phase === phase);
     const revision = round?.revision ?? 1;
     if (!open) {
-      attention.push({ phase, state: "PHASE_NOT_OPEN", roundRevision: revision, open, cancelledNotReplaced: 0 });
+      attention.push({
+        phase,
+        state: "PHASE_NOT_OPEN",
+        roundRevision: revision,
+        open,
+        cancelledNotReplaced: 0,
+      });
       continue;
     }
     const markCount = await prisma.phaseAvailability.count({
@@ -223,7 +231,10 @@ export async function getDashboardForMembership(
   // what they are.
   const scheduled = lessons
     .filter((l) => l.state !== "UNSCHEDULED")
-    .sort((a, b) => (a.date ?? "").localeCompare(b.date ?? "") || (a.startTime ?? "").localeCompare(b.startTime ?? ""));
+    .sort(
+      (a, b) =>
+        (a.date ?? "").localeCompare(b.date ?? "") || (a.startTime ?? "").localeCompare(b.startTime ?? "")
+    );
 
   const offeredRows = await prisma.phaseOfferedDate.findMany({
     where: { cohortId },
@@ -263,12 +274,61 @@ export async function getDashboardForMembership(
     where: { cohortId, membershipId },
     select: { phase: true, revision: true, date: true, slot: true },
   });
-  const myMarks: MarkingBoard["myMarks"] = { BASIC: [], ADVANCED: [] };
-  for (const m of myMarkRows) {
-    const revision = cohort.rounds.find((r) => r.phase === m.phase)?.revision ?? 1;
-    if (m.revision !== revision) continue;
-    myMarks[m.phase].push({ date: m.date.toISOString().slice(0, 10), slot: m.slot });
+  const currentMarks = new Map<string, { date: string; slot: "AM" | "PM" }>();
+  for (const mark of myMarkRows) {
+    const round = cohort.rounds.find((r) => r.phase === mark.phase);
+    const revision = round?.revision ?? 1;
+    if (mark.revision !== revision) continue;
+    const date = mark.date.toISOString().slice(0, 10);
+    currentMarks.set(`${date}#${mark.slot}`, { date, slot: mark.slot });
   }
+  const eligibleDatesByDate = new Map<string, Set<"BASIC" | "ADVANCED">>();
+  for (const phase of phases) {
+    const round = cohort.rounds.find((r) => r.phase === phase);
+    if (!cohort.phaseOpenings.some((opening) => opening.phase === phase)) continue;
+    for (const date of datesByPhase[phase]) {
+      const eligible = eligibleDatesByDate.get(date) ?? new Set<"BASIC" | "ADVANCED">();
+      const state = round?.state;
+      if (state !== "CONFIRMED" && state !== "CANCELLED") eligible.add(phase);
+      eligibleDatesByDate.set(date, eligible);
+    }
+  }
+  const roundStates = new Map(cohort.rounds.map((round) => [round.phase, round.state]));
+  const terminalPhases = new Set<"BASIC" | "ADVANCED">(
+    phases.filter((phase) => {
+      const state = roundStates.get(phase);
+      return state === "CONFIRMED" || state === "CANCELLED";
+    })
+  );
+  const editablePhases = new Set<"BASIC" | "ADVANCED">(
+    cohort.phaseOpenings.map((opening) => opening.phase).filter((phase) => !terminalPhases.has(phase))
+  );
+  const lockedMarks = Array.from(currentMarks.keys()).filter((key) => {
+    const terminalRowExists = myMarkRows.some((mark) => {
+      const state = roundStates.get(mark.phase);
+      return (
+        (state === "CONFIRMED" || state === "CANCELLED") &&
+        `${mark.date.toISOString().slice(0, 10)}#${mark.slot}` === key &&
+        mark.revision === (cohort.rounds.find((round) => round.phase === mark.phase)?.revision ?? 1)
+      );
+    });
+    const hasEditableMark = myMarkRows.some((mark) => {
+      const rowKey = `${mark.date.toISOString().slice(0, 10)}#${mark.slot}`;
+      return (
+        rowKey === key &&
+        editablePhases.has(mark.phase) &&
+        mark.revision === (cohort.rounds.find((round) => round.phase === mark.phase)?.revision ?? 1)
+      );
+    });
+    return terminalRowExists && !hasEditableMark;
+  });
+  const eligibleDates = Array.from(eligibleDatesByDate.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([date, eligiblePhases]) => ({
+      date,
+      phases: Array.from(eligiblePhases),
+      editable: eligiblePhases.size > 0,
+    }));
 
   return {
     cohortId: cohort.id,
@@ -283,7 +343,16 @@ export async function getDashboardForMembership(
       emailConfirmed: membership.emailConfirmedAt !== null,
       role: membership.role,
     },
-    marking: { datesByPhase, provisional, myMarks, ...(holidayListEndsAt ? { holidayListEndsAt } : {}) },
+    marking: {
+      datesByPhase,
+      provisional,
+      myMarks: Array.from(currentMarks.values()).sort(
+        (a, b) => a.date.localeCompare(b.date) || a.slot.localeCompare(b.slot)
+      ),
+      eligibleDates,
+      lockedMarks,
+      ...(holidayListEndsAt ? { holidayListEndsAt } : {}),
+    },
     attention,
     scheduled,
     unscheduled: lessons.filter((l) => l.state === "UNSCHEDULED"),

@@ -26,8 +26,13 @@ const dashboardData = {
   profile: { displayName: "Alice", email: null as string | null, emailConfirmed: false },
   marking: {
     datesByPhase: { BASIC: ["2027-01-05", "2027-01-06"], ADVANCED: [] },
-    provisional: false,
-    myMarks: { BASIC: [{ date: "2027-01-05", slot: "AM" }], ADVANCED: [] },
+    provisional: { BASIC: false, ADVANCED: false },
+    myMarks: [{ date: "2027-01-05", slot: "AM" }],
+    lockedMarks: [],
+    eligibleDates: [
+      { date: "2027-01-05", phases: ["BASIC"], editable: true },
+      { date: "2027-01-06", phases: ["BASIC"], editable: true },
+    ],
   },
   attention: [
     { phase: "BASIC", state: "NEEDS_AVAILABILITY", roundRevision: 2, open: true, cancelledNotReplaced: 1 },
@@ -81,18 +86,14 @@ describe("mount + interaction proof", () => {
     // Mount effect: the stored Jan 5 AM mark renders as pressed.
     const am = await screen.findByRole("button", { name: /^2027-01-05 morning/ });
     expect(am.getAttribute("aria-pressed")).toBe("true");
-    // Toggle an unmarked cell on and save: the exact mark set goes to the API.
+    // Toggle an unmarked cell on and save: the minimal change goes to the API.
     const pm = screen.getByRole("button", { name: /^2027-01-05 afternoon/ });
     expect(pm.getAttribute("aria-pressed")).toBe("false");
     fireEvent.click(pm);
     fireEvent.click(screen.getByRole("button", { name: "Save availability" }));
     await waitFor(() =>
       expect(setAvailabilityMutate).toHaveBeenCalledWith({
-        phase: "BASIC",
-        marks: expect.arrayContaining([
-          { date: "2027-01-05", slot: "AM" },
-          { date: "2027-01-05", slot: "PM" },
-        ]),
+        changes: [{ date: "2027-01-05", slot: "PM", op: "add" }],
       })
     );
   });
@@ -104,6 +105,25 @@ describe("ParticipantJoinView", () => {
     vi.clearAllMocks();
   });
 
+  it("shows marks in a terminal phase checked and read-only", async () => {
+    const terminal = {
+      ...dashboardData,
+      marking: {
+        ...dashboardData.marking,
+        myMarks: [{ date: "2027-01-05", slot: "AM" }],
+        eligibleDates: [{ date: "2027-01-05", phases: ["BASIC"], editable: false }],
+        lockedMarks: ["2027-01-05#AM"],
+      },
+      attention: [{ ...dashboardData.attention[0], open: true }],
+    };
+    useQuery.mockReturnValue({ isPending: false, data: terminal, error: null, refetch: vi.fn() });
+    render(<ParticipantJoinView token="tok" />);
+    const am = await screen.findByRole("button", { name: /2027-01-05 morning.*confirmed and read-only/ });
+    expect(am.getAttribute("aria-pressed")).toBe("true");
+    expect(am).toBeDisabled();
+    expect(screen.getByText("Confirmed")).toBeTruthy();
+  });
+
   it("says plainly when the provisional window was cut by the end of the holiday list", () => {
     const cut = {
       ...dashboardData,
@@ -111,6 +131,10 @@ describe("ParticipantJoinView", () => {
         ...dashboardData.marking,
         datesByPhase: { BASIC: ["2027-12-30", "2027-12-31"], ADVANCED: [] },
         provisional: { BASIC: true, ADVANCED: true },
+        eligibleDates: [
+          { date: "2027-12-30", phases: ["BASIC"], editable: true },
+          { date: "2027-12-31", phases: ["BASIC"], editable: true },
+        ],
         holidayListEndsAt: "2027-12-31",
       },
     };
@@ -126,12 +150,13 @@ describe("ParticipantJoinView", () => {
         ...dashboardData.marking,
         datesByPhase: { BASIC: [], ADVANCED: [] },
         provisional: { BASIC: true, ADVANCED: true },
+        eligibleDates: [],
         holidayListEndsAt: "2027-12-31",
       },
     };
     useQuery.mockReturnValue({ isPending: false, data: empty, error: null, refetch: vi.fn() });
     render(<ParticipantJoinView token="tok" />);
-    expect(screen.getByText(/No dates to show up to 2027-12-31/)).toBeTruthy();
+    expect(screen.getByRole("note").textContent).toMatch(/Dates after 2027-12-31 are not shown/);
     expect(screen.queryByText(/No dates offered for this phase yet/)).toBeNull();
   });
 
@@ -154,7 +179,7 @@ describe("ParticipantJoinView", () => {
     expect(screen.getByText(/was cancelled and has not been rescheduled/)).toBeTruthy();
   });
 
-  it("toggles a mark and saves the full mark set for the phase", async () => {
+  it("toggles one mark and saves only its change", async () => {
     useQuery.mockReturnValue({ isPending: false, data: dashboardData, error: null, refetch: vi.fn() });
     render(<ParticipantJoinView token="tok" />);
     // 2027-01-05 AM starts marked (from myMarks); toggle PM on 2027-01-05 on.
@@ -162,11 +187,7 @@ describe("ParticipantJoinView", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save availability" }));
     await waitFor(() => expect(setAvailabilityMutate).toHaveBeenCalled());
     expect(setAvailabilityMutate).toHaveBeenCalledWith({
-      phase: "BASIC",
-      marks: expect.arrayContaining([
-        { date: "2027-01-05", slot: "AM" },
-        { date: "2027-01-05", slot: "PM" },
-      ]),
+      changes: [{ date: "2027-01-05", slot: "PM", op: "add" }],
     });
   });
 
@@ -183,9 +204,7 @@ describe("ParticipantJoinView", () => {
     const input = screen.getByPlaceholderText("you@example.com");
     fireEvent.change(input, { target: { value: "alice@example.com" } });
     fireEvent.click(screen.getByRole("button", { name: "Save email" }));
-    await waitFor(() =>
-      expect(setEmailMutate).toHaveBeenCalledWith({ email: "alice@example.com" })
-    );
+    await waitFor(() => expect(setEmailMutate).toHaveBeenCalledWith({ email: "alice@example.com" }));
     // No confirmation button while no address is saved.
     expect(screen.queryByRole("button", { name: "This address is correct" })).toBeNull();
   });

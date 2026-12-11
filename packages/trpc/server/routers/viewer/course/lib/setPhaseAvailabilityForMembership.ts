@@ -1,29 +1,281 @@
 import { prisma } from "@calcom/prisma";
 import type { AvailabilitySlot, CoursePhase } from "@calcom/prisma/enums";
 import { TRPCError } from "@trpc/server";
+import { getOrCreateRound } from "./auth";
 import { nowInCohort } from "./cohortTime";
-import { workingDayProblem } from "./sgHolidays";
+import { isHolidayListCovered, isWorkingDay, workingDayProblem } from "./sgHolidays";
 import { mapSerializationConflict } from "./txErrors";
 
-export type AvailabilityMark = {
-  // YYYY-MM-DD, wall-clock in the cohort timezone.
-  date: string;
-  slot: AvailabilitySlot;
-};
+export type AvailabilityMark = { date: string; slot: AvailabilitySlot };
+export type AvailabilityChange = { date: string; slot: AvailabilitySlot; op: "add" | "remove" };
 
 export function dateToDbDate(date: string): Date {
-  const [y, m, d] = date.split("-").map(Number);
-  return new Date(Date.UTC(y, m - 1, d));
+  const [year, month, day] = date.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day));
 }
 
-// Marks are (date, AM|PM) pairs; duplicate marks in one submission are
-// rejected, not silently collapsed. A save replaces the submitted dates'
-// slots and leaves marks on other dates untouched.
+type SaveAvailabilityInput = {
+  cohortId: number;
+  membershipId: number;
+  changes?: AvailabilityChange[];
+  phase?: CoursePhase;
+  marks?: AvailabilityMark[];
+};
+
+function provisionalWindow(today: string): Set<string> {
+  const dates = new Set<string>();
+  const start = new Date(`${today}T00:00:00Z`);
+  for (let i = 0; dates.size < 30 && i < 42; i++) {
+    const date = new Date(start.getTime() + i * 86_400_000).toISOString().slice(0, 10);
+    if (!isHolidayListCovered(date)) break;
+    if (isWorkingDay(date)) dates.add(date);
+  }
+  return dates;
+}
+
+/** One SERIALIZABLE core for student changes and transitional per-phase saves. */
+export async function setAvailabilityForMembership({
+  cohortId,
+  membershipId,
+  changes,
+  phase,
+  marks,
+}: SaveAvailabilityInput) {
+  const isLegacy = changes === undefined;
+  const hasLegacyInput = phase !== undefined && marks !== undefined;
+  if ((changes === undefined) !== hasLegacyInput) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "Provide either changes or a legacy phase and marks set",
+    });
+  }
+
+  return mapSerializationConflict(() =>
+    prisma.$transaction(
+      async (tx) => {
+        const db = tx as unknown as typeof prisma;
+        const now = await nowInCohort(cohortId, db);
+        const [openings, offeredRows] = await Promise.all([
+          db.coursePhaseOpening.findMany({ where: { cohortId }, select: { phase: true } }),
+          db.phaseOfferedDate.findMany({ where: { cohortId }, select: { phase: true, date: true } }),
+        ]);
+        const openPhases = openings.map((row) => row.phase);
+        const rounds = new Map<CoursePhase, Awaited<ReturnType<typeof getOrCreateRound>>>();
+        for (const p of openPhases) rounds.set(p, await getOrCreateRound(cohortId, p, db));
+        const offered = new Map<CoursePhase, Set<string>>();
+        for (const row of offeredRows) {
+          const dates = offered.get(row.phase) ?? new Set<string>();
+          dates.add(row.date.toISOString().slice(0, 10));
+          offered.set(row.phase, dates);
+        }
+        const windowDates = provisionalWindow(now.date);
+        const universe = new Map<CoursePhase, Set<string>>();
+        for (const p of ["BASIC", "ADVANCED"] as const) {
+          const dates = offered.get(p);
+          universe.set(p, dates?.size ? dates : windowDates);
+        }
+        const visibleDates = new Set(openPhases.flatMap((p) => Array.from(universe.get(p) ?? [])));
+        const currentRows = openPhases.length
+          ? await db.phaseAvailability.findMany({
+              where: {
+                cohortId,
+                membershipId,
+                OR: openPhases.map((p) => ({ phase: p, revision: rounds.get(p)?.revision ?? 1 })),
+              },
+              select: { phase: true, revision: true, date: true, slot: true },
+            })
+          : [];
+        const currentKeys = new Set(
+          currentRows.map(
+            (row) => `${row.phase}#${row.revision}#${row.date.toISOString().slice(0, 10)}#${row.slot}`
+          )
+        );
+
+        let normalized: AvailabilityChange[];
+        let legacyPhase: CoursePhase | undefined;
+        if (isLegacy) {
+          if (!phase || !marks)
+            throw new TRPCError({ code: "BAD_REQUEST", message: "Legacy marks are required" });
+          legacyPhase = phase;
+          const round = rounds.get(phase);
+          const dates = universe.get(phase);
+          if (!round || !dates)
+            throw new TRPCError({ code: "BAD_REQUEST", message: "This phase is not open" });
+          if (round.state === "CONFIRMED" || round.state === "CANCELLED") {
+            throw new TRPCError({
+              code: "BAD_REQUEST",
+              message: "This round is closed; ask the instructor to request a reschedule",
+            });
+          }
+          const seen = new Set<string>();
+          for (const mark of marks) {
+            const key = `${mark.date}#${mark.slot}`;
+            if (seen.has(key))
+              throw new TRPCError({
+                code: "BAD_REQUEST",
+                message: `Duplicate mark for ${mark.date} ${mark.slot}`,
+              });
+            seen.add(key);
+          }
+          const rows = currentRows.filter((row) => row.phase === phase && row.revision === round.revision);
+          const existing = new Set(rows.map((row) => `${row.date.toISOString().slice(0, 10)}#${row.slot}`));
+          const submitted = new Set(marks.map((mark) => `${mark.date}#${mark.slot}`));
+          normalized = [
+            ...marks
+              .filter((mark) => !existing.has(`${mark.date}#${mark.slot}`))
+              .map((mark) => ({ ...mark, op: "add" as const })),
+            ...rows
+              .filter((row) => {
+                const date = row.date.toISOString().slice(0, 10);
+                return dates.has(date) && !submitted.has(`${date}#${row.slot}`);
+              })
+              .map((row) => ({
+                date: row.date.toISOString().slice(0, 10),
+                slot: row.slot,
+                op: "remove" as const,
+              })),
+          ];
+        } else {
+          normalized = changes ?? [];
+        }
+
+        const seenChanges = new Set<string>();
+        for (const change of normalized) {
+          const key = `${change.date}#${change.slot}`;
+          if (seenChanges.has(key))
+            throw new TRPCError({
+              code: "BAD_REQUEST",
+              message: `Duplicate change for ${change.date} ${change.slot}`,
+            });
+          seenChanges.add(key);
+          if (change.op === "add") {
+            const problem = workingDayProblem(change.date);
+            if (problem) throw new TRPCError({ code: "BAD_REQUEST", message: problem });
+            if (change.date < now.date)
+              throw new TRPCError({
+                code: "BAD_REQUEST",
+                message: `${change.date} is in the past (cohort timezone ${now.timezone})`,
+              });
+            if (legacyPhase ? !universe.get(legacyPhase)?.has(change.date) : !visibleDates.has(change.date)) {
+              throw new TRPCError({
+                code: "BAD_REQUEST",
+                message: `${change.date} is outside the current availability window`,
+              });
+            }
+          }
+        }
+
+        const additions: {
+          cohortId: number;
+          phase: CoursePhase;
+          membershipId: number;
+          revision: number;
+          date: Date;
+          slot: AvailabilitySlot;
+        }[] = [];
+        const removals = new Set<string>();
+        for (const change of normalized) {
+          const eligible = openPhases.filter((p) => {
+            const round = rounds.get(p);
+            return (
+              round &&
+              round.state !== "CONFIRMED" &&
+              round.state !== "CANCELLED" &&
+              universe.get(p)?.has(change.date)
+            );
+          });
+          if (change.op === "add" && eligible.length === 0) {
+            throw new TRPCError({
+              code: "BAD_REQUEST",
+              message: visibleDates.has(change.date)
+                ? "This round is closed; ask the instructor to request a reschedule"
+                : `${change.date} is not eligible for an open phase`,
+            });
+          }
+          const affected = legacyPhase ? eligible.filter((p) => p === legacyPhase) : eligible;
+          if (change.op === "add") {
+            for (const p of affected) {
+              const revision = rounds.get(p)?.revision;
+              if (revision === undefined) continue;
+              if (!currentKeys.has(`${p}#${revision}#${change.date}#${change.slot}`)) {
+                additions.push({
+                  cohortId,
+                  phase: p,
+                  membershipId,
+                  revision,
+                  date: dateToDbDate(change.date),
+                  slot: change.slot,
+                });
+              }
+            }
+          } else {
+            const targets = legacyPhase ? [legacyPhase] : openPhases;
+            let terminalMatch = false;
+            let removableMatch = false;
+            for (const p of targets) {
+              const round = rounds.get(p);
+              if (!round) continue;
+              const markKey = `${p}#${round.revision}#${change.date}#${change.slot}`;
+              if (!currentKeys.has(markKey)) continue;
+              if (round.state === "CONFIRMED" || round.state === "CANCELLED") {
+                terminalMatch = true;
+                continue;
+              }
+              if (legacyPhase && !universe.get(legacyPhase)?.has(change.date)) continue;
+              removableMatch = true;
+              removals.add(markKey);
+            }
+            if (terminalMatch && !removableMatch) {
+              throw new TRPCError({
+                code: "BAD_REQUEST",
+                message: "This availability mark is confirmed and read-only",
+              });
+            }
+          }
+        }
+
+        const touched = new Set<CoursePhase>(additions.map((row) => row.phase));
+        for (const key of removals) touched.add(key.split("#")[0] as CoursePhase);
+        for (const p of touched) {
+          const round = rounds.get(p);
+          if (round?.state !== "COMMON_FOUND") continue;
+          const result = await db.phaseSchedulingRound.updateMany({
+            where: { id: round.id, revision: round.revision, state: { in: ["COLLECTING", "COMMON_FOUND"] } },
+            data: { state: "COLLECTING" },
+          });
+          if (result.count !== 1)
+            throw new TRPCError({
+              code: "CONFLICT",
+              message: "The schedule changed concurrently; review and retry",
+            });
+        }
+        if (additions.length)
+          await db.phaseAvailability.createMany({ data: additions, skipDuplicates: true });
+        for (const key of removals) {
+          const [phaseKey, revision, date, slot] = key.split("#");
+          await db.phaseAvailability.deleteMany({
+            where: {
+              cohortId,
+              membershipId,
+              phase: phaseKey as CoursePhase,
+              revision: Number(revision),
+              date: dateToDbDate(date),
+              slot: slot as AvailabilitySlot,
+            },
+          });
+        }
+        return { count: isLegacy ? (marks?.length ?? 0) : additions.length + removals.size };
+      },
+      { isolationLevel: "Serializable" }
+    )
+  );
+}
+
 export async function setPhaseAvailabilityForMembership({
   cohortId,
   phase,
   membershipId,
-  revision,
+  revision: _revision,
   marks,
 }: {
   cohortId: number;
@@ -32,101 +284,5 @@ export async function setPhaseAvailabilityForMembership({
   revision: number;
   marks: AvailabilityMark[];
 }) {
-  const seen = new Set<string>();
-  for (const m of marks) {
-    const key = `${m.date}#${m.slot}`;
-    if (seen.has(key)) {
-      throw new TRPCError({
-        code: "BAD_REQUEST",
-        message: `Duplicate mark for ${m.date} ${m.slot}`,
-      });
-    }
-    seen.add(key);
-  }
-
-  // Working days, not in the past (cohort timezone) - these hold with
-  // or without a defined offered set (review finding, 29 Nov 2026:
-  // weekend and past marks were accepted over the API under the
-  // provisional window).
-  const now = await nowInCohort(cohortId);
-  for (const m of marks) {
-    const problem = workingDayProblem(m.date);
-    if (problem) throw new TRPCError({ code: "BAD_REQUEST", message: problem });
-    if (m.date < now.date) {
-      throw new TRPCError({
-        code: "BAD_REQUEST",
-        message: `${m.date} is in the past (cohort timezone ${now.timezone})`,
-      });
-    }
-  }
-
-  const rows = marks.map((m) => ({
-    cohortId,
-    phase,
-    membershipId,
-    revision,
-    date: dateToDbDate(m.date),
-    slot: m.slot,
-  }));
-
-  // A save is a diff within the membership/revision scope. When an offered
-  // set exists, only its dates are in the student's current selection
-  // domain; retain marks on dates removed from that set.
-  await mapSerializationConflict(() =>
-    prisma.$transaction(
-      async (tx) => {
-        // Read offered dates in the same serializable transaction as the diff.
-        // Otherwise an instructor narrowing the date set could race a save that
-        // still treats a newly out-of-set mark as deselectable.
-        const offered = await tx.phaseOfferedDate.findMany({
-          where: { cohortId, phase },
-          select: { date: true },
-        });
-        if (offered.length > 0) {
-          const allowed = new Set(offered.map((o) => o.date.toISOString().slice(0, 10)));
-          const outside = marks.find((m) => !allowed.has(m.date));
-          if (outside) {
-            throw new TRPCError({
-              code: "BAD_REQUEST",
-              message: `${outside.date} is not an offered date for this phase`,
-            });
-          }
-        }
-
-        const existing = await tx.phaseAvailability.findMany({
-          where: { cohortId, phase, membershipId, revision },
-          select: { date: true, slot: true },
-        });
-        const offeredDates = new Set(offered.map((o) => o.date.toISOString()));
-        const submittedKeys = new Set(rows.map((row) => `${row.date.toISOString()}#${row.slot}`));
-        const existingKeys = new Set(existing.map((row) => `${row.date.toISOString()}#${row.slot}`));
-        const deselected = existing.filter(
-          (row) =>
-            (offeredDates.size === 0 || offeredDates.has(row.date.toISOString())) &&
-            !submittedKeys.has(`${row.date.toISOString()}#${row.slot}`)
-        );
-        const newlySelected = rows.filter(
-          (row) => !existingKeys.has(`${row.date.toISOString()}#${row.slot}`)
-        );
-
-        if (deselected.length > 0) {
-          await tx.phaseAvailability.deleteMany({
-            where: {
-              cohortId,
-              phase,
-              membershipId,
-              revision,
-              OR: deselected.map(({ date, slot }) => ({ date, slot })),
-            },
-          });
-        }
-        if (newlySelected.length > 0) {
-          await tx.phaseAvailability.createMany({ data: newlySelected });
-        }
-      },
-      { isolationLevel: "Serializable" }
-    )
-  );
-
-  return { count: rows.length };
+  return setAvailabilityForMembership({ cohortId, phase, membershipId, marks });
 }
