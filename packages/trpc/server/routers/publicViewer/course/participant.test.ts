@@ -257,6 +257,38 @@ describe("participant link flow", () => {
     });
   });
 
+  it("validates against the offered dates read with the save transaction", async () => {
+    const { participantSetAvailabilityHandler } = await import("./setAvailability.handler");
+    happyPath();
+    let inTransaction = false;
+    let offeredReadInTransaction = false;
+    prismaMock.phaseOfferedDate.findMany.mockImplementation(async () => {
+      if (inTransaction) {
+        offeredReadInTransaction = true;
+        return [{ date: new Date("2027-01-05T00:00:00.000Z") }];
+      }
+      // This is what a stale pre-transaction read would have seen.
+      return [{ date: new Date("2027-01-05T00:00:00.000Z") }, { date: new Date("2027-01-06T00:00:00.000Z") }];
+    });
+    prismaMock.$transaction.mockImplementation(async (arg: unknown) => {
+      if (Array.isArray(arg)) return Promise.all(arg);
+      inTransaction = true;
+      try {
+        return await (arg as (p: typeof prismaMock) => Promise<unknown>)(prismaMock);
+      } finally {
+        inTransaction = false;
+      }
+    });
+
+    await expect(
+      participantSetAvailabilityHandler({
+        input: { ...input, marks: [{ date: "2027-01-06", slot: "AM" as const }] },
+      })
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(offeredReadInTransaction).toBe(true);
+    expect(prismaMock.phaseAvailability.createMany).not.toHaveBeenCalled();
+  });
+
   it("rejects marks outside the instructor-defined offered set", async () => {
     const { participantSetAvailabilityHandler } = await import("./setAvailability.handler");
     happyPath();

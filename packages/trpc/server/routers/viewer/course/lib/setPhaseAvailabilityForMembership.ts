@@ -18,7 +18,7 @@ export function dateToDbDate(date: string): Date {
 
 // Marks are (date, AM|PM) pairs; duplicate marks in one submission are
 // rejected, not silently collapsed. A save replaces the submitted dates'
-// slots and leaves marks on every other date untouched.
+// slots and leaves marks on other dates untouched.
 export async function setPhaseAvailabilityForMembership({
   cohortId,
   phase,
@@ -60,25 +60,6 @@ export async function setPhaseAvailabilityForMembership({
     }
   }
 
-  // When the instructor has defined the phase's offered dates, marks
-  // outside them are rejected: the offered set is the date universe
-  // (YC, 29 Nov 2026). With no offered set defined, marking stays open
-  // and the dashboard's provisional window applies.
-  const offered = await prisma.phaseOfferedDate.findMany({
-    where: { cohortId, phase },
-    select: { date: true },
-  });
-  if (offered.length > 0) {
-    const allowed = new Set(offered.map((o) => o.date.toISOString().slice(0, 10)));
-    const outside = marks.filter((m) => !allowed.has(m.date));
-    if (outside.length > 0) {
-      throw new TRPCError({
-        code: "BAD_REQUEST",
-        message: `${outside[0].date} is not an offered date for this phase`,
-      });
-    }
-  }
-
   const rows = marks.map((m) => ({
     cohortId,
     phase,
@@ -94,6 +75,24 @@ export async function setPhaseAvailabilityForMembership({
   await mapSerializationConflict(() =>
     prisma.$transaction(
       async (tx) => {
+        // Read offered dates in the same serializable transaction as the diff.
+        // Otherwise an instructor narrowing the date set could race a save that
+        // still treats a newly out-of-set mark as deselectable.
+        const offered = await tx.phaseOfferedDate.findMany({
+          where: { cohortId, phase },
+          select: { date: true },
+        });
+        if (offered.length > 0) {
+          const allowed = new Set(offered.map((o) => o.date.toISOString().slice(0, 10)));
+          const outside = marks.find((m) => !allowed.has(m.date));
+          if (outside) {
+            throw new TRPCError({
+              code: "BAD_REQUEST",
+              message: `${outside.date} is not an offered date for this phase`,
+            });
+          }
+        }
+
         const existing = await tx.phaseAvailability.findMany({
           where: { cohortId, phase, membershipId, revision },
           select: { date: true, slot: true },
