@@ -12,8 +12,8 @@ type ListForPhaseOptions = {
 };
 
 // Instructor-only overview: every membership and their marks at the
-// current round revision, including who has not responded. Participants
-// never see each other's availability.
+// current round revision, including who has not responded. Instructor-only:
+// participants never see each other's availability.
 export const listForPhaseHandler = async ({ ctx, input }: ListForPhaseOptions) => {
   await requireInstructor(input.cohortId, ctx.user.id);
   const round = await getOrCreateRound(input.cohortId, input.phase);
