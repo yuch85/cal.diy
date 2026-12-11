@@ -148,18 +148,20 @@ export async function setAvailabilityForMembership({
               message: `Duplicate change for ${change.date} ${change.slot}`,
             });
           seenChanges.add(key);
-          const problem = workingDayProblem(change.date);
-          if (problem) throw new TRPCError({ code: "BAD_REQUEST", message: problem });
-          if (change.date < now.date)
-            throw new TRPCError({
-              code: "BAD_REQUEST",
-              message: `${change.date} is in the past (cohort timezone ${now.timezone})`,
-            });
-          if (legacyPhase ? !universe.get(legacyPhase)?.has(change.date) : !visibleDates.has(change.date)) {
-            throw new TRPCError({
-              code: "BAD_REQUEST",
-              message: `${change.date} is outside the current availability window`,
-            });
+          if (change.op === "add") {
+            const problem = workingDayProblem(change.date);
+            if (problem) throw new TRPCError({ code: "BAD_REQUEST", message: problem });
+            if (change.date < now.date)
+              throw new TRPCError({
+                code: "BAD_REQUEST",
+                message: `${change.date} is in the past (cohort timezone ${now.timezone})`,
+              });
+            if (legacyPhase ? !universe.get(legacyPhase)?.has(change.date) : !visibleDates.has(change.date)) {
+              throw new TRPCError({
+                code: "BAD_REQUEST",
+                message: `${change.date} is outside the current availability window`,
+              });
+            }
           }
         }
 
@@ -208,13 +210,26 @@ export async function setAvailabilityForMembership({
             }
           } else {
             const targets = legacyPhase ? [legacyPhase] : openPhases;
+            let terminalMatch = false;
+            let removableMatch = false;
             for (const p of targets) {
               const round = rounds.get(p);
-              if (!round || round.state === "CONFIRMED" || round.state === "CANCELLED") continue;
-              if (legacyPhase && !universe.get(legacyPhase)?.has(change.date)) continue;
-              if (currentKeys.has(`${p}#${round.revision}#${change.date}#${change.slot}`)) {
-                removals.add(`${p}#${round.revision}#${change.date}#${change.slot}`);
+              if (!round) continue;
+              const markKey = `${p}#${round.revision}#${change.date}#${change.slot}`;
+              if (!currentKeys.has(markKey)) continue;
+              if (round.state === "CONFIRMED" || round.state === "CANCELLED") {
+                terminalMatch = true;
+                continue;
               }
+              if (legacyPhase && !universe.get(legacyPhase)?.has(change.date)) continue;
+              removableMatch = true;
+              removals.add(markKey);
+            }
+            if (terminalMatch && !removableMatch) {
+              throw new TRPCError({
+                code: "BAD_REQUEST",
+                message: "This availability mark is confirmed and read-only",
+              });
             }
           }
         }

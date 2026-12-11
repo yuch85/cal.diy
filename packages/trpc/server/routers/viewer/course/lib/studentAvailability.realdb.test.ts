@@ -93,13 +93,17 @@ describe.skipIf(!run)("student single-grid availability (real Postgres)", () => 
         row.slot,
       ])
     ).toEqual([
-      ["ADVANCED", day, "AM"],
       ["BASIC", day, "AM"],
+      ["ADVANCED", day, "AM"],
     ]);
     await save(day, "AM", "add");
     expect(
       (await rows(X.cohortId, X.membershipId)).filter((row) => row.date.toISOString().slice(0, 10) === day)
     ).toHaveLength(2);
+    await save(day, "AM", "remove");
+    expect(
+      (await rows(X.cohortId, X.membershipId)).some((row) => row.date.toISOString().slice(0, 10) === day)
+    ).toBe(false);
     // Advanced has a hidden out-of-set mark on a date exposed by Basic.
     await prisma.phaseAvailability.create({
       data: {
@@ -118,6 +122,31 @@ describe.skipIf(!run)("student single-grid availability (real Postgres)", () => 
         (row) => row.date.toISOString().slice(0, 10) === other && row.slot === "PM"
       )
     ).toBe(false);
+  });
+
+  it("removes a stored past mark without validating it as a new availability date", async () => {
+    const X = await fixture(["BASIC"]);
+    const pastDate = "2026-12-10";
+    await prisma.phaseAvailability.create({
+      data: {
+        cohortId: X.cohortId,
+        membershipId: X.membershipId,
+        phase: "BASIC",
+        revision: 1,
+        date: dbDate(pastDate),
+        slot: "AM",
+      },
+    });
+    await expect(
+      setAvailabilityForMembership({
+        cohortId: X.cohortId,
+        membershipId: X.membershipId,
+        changes: [{ date: pastDate, slot: "AM", op: "remove" }],
+      })
+    ).resolves.toMatchObject({ count: 1 });
+    expect(
+      await prisma.phaseAvailability.count({ where: { cohortId: X.cohortId, membershipId: X.membershipId } })
+    ).toBe(0);
   });
 
   it("rejects terminal-phase-only adds atomically and leaves confirmed rows untouchable", async () => {
@@ -158,11 +187,13 @@ describe.skipIf(!run)("student single-grid availability (real Postgres)", () => 
     expect((await rows(X.cohortId, X.membershipId)).map((row) => [row.phase, row.slot])).toEqual([
       ["BASIC", "AM"],
     ]);
-    await setAvailabilityForMembership({
-      cohortId: X.cohortId,
-      membershipId: X.membershipId,
-      changes: [{ date: terminalOnlyDay, slot: "AM", op: "remove" }],
-    });
+    await expect(
+      setAvailabilityForMembership({
+        cohortId: X.cohortId,
+        membershipId: X.membershipId,
+        changes: [{ date: terminalOnlyDay, slot: "AM", op: "remove" }],
+      })
+    ).rejects.toMatchObject({ code: "BAD_REQUEST", message: expect.stringContaining("read-only") });
     expect(
       await prisma.phaseAvailability.count({
         where: { cohortId: X.cohortId, membershipId: X.membershipId, phase: "BASIC" },
