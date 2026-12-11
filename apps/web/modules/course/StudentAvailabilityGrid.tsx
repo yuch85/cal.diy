@@ -48,8 +48,8 @@ export function StudentAvailabilityGrid({
       <h2 className={styles.sectionTitle}>Your availability</h2>
       <hr className={styles.hairline} />
       <p className={styles.muted}>
-        Mark every date and block that could work for you. A mark applies to any open phase where that date is
-        eligible. AM and PM are alternatives, not consent to two sessions.
+        Mark every date and time that could work for you. If you mark both AM and PM, either time works for
+        you. You're not signing up for two sessions.
       </p>
       {dates.length === 0 ? (
         <p className={styles.muted}>There are no eligible dates to mark right now.</p>
