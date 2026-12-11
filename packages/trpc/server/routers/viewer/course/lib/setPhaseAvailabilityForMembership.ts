@@ -235,8 +235,8 @@ export async function setAvailabilityForMembership({
         }
 
         const touched = new Set<CoursePhase>(additions.map((row) => row.phase));
-        for (const key of removals) touched.add(key.split("#")[0] as CoursePhase);
-        for (const p of touched) {
+        removals.forEach((key) => touched.add(key.split("#")[0] as CoursePhase));
+        for (const p of Array.from(touched)) {
           const round = rounds.get(p);
           if (round?.state !== "COMMON_FOUND") continue;
           const result = await db.phaseSchedulingRound.updateMany({
@@ -249,9 +249,11 @@ export async function setAvailabilityForMembership({
               message: "The schedule changed concurrently; review and retry",
             });
         }
-        if (additions.length)
+        if (additions.length > 0) {
           await db.phaseAvailability.createMany({ data: additions, skipDuplicates: true });
-        for (const key of removals) {
+        }
+        const removalKeys = Array.from(removals);
+        for (const key of removalKeys) {
           const [phaseKey, revision, date, slot] = key.split("#");
           await db.phaseAvailability.deleteMany({
             where: {
