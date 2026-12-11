@@ -20,6 +20,7 @@ const reorderMutate = vi.fn();
 const linksListQuery = vi.fn();
 const issueMutate = vi.fn();
 const revokeMutate = vi.fn();
+const phaseBoardQuery = vi.fn();
 
 vi.mock("app/_trpc/trpc", () => ({
   trpc: {
@@ -29,7 +30,9 @@ vi.mock("app/_trpc/trpc", () => ({
           myDashboard: { useQuery: (...args: unknown[]) => useQuery(...args) },
           listParticipants: { useQuery: (...args: unknown[]) => participantsQuery(...args) },
           addParticipants: { useMutation: () => ({ mutateAsync: addParticipantsMutate, isPending: false }) },
-          updateParticipant: { useMutation: () => ({ mutateAsync: updateParticipantMutate, isPending: false }) },
+          updateParticipant: {
+            useMutation: () => ({ mutateAsync: updateParticipantMutate, isPending: false }),
+          },
           setOfferedDates: { useMutation: () => ({ mutateAsync: setOfferedMutate, isPending: false }) },
           openPhase: { useMutation: () => ({ mutateAsync: openPhaseMutate, isPending: false }) },
         },
@@ -40,6 +43,7 @@ vi.mock("app/_trpc/trpc", () => ({
         },
         availability: {
           setMine: { useMutation: () => ({ mutateAsync: setMineMutate, isPending: false }) },
+          listForPhase: { useQuery: (...args: unknown[]) => phaseBoardQuery(...args) },
         },
         rounds: {
           proposeSchedule: { useMutation: () => ({ mutateAsync: proposeMutate, isPending: false }) },
@@ -163,12 +167,196 @@ const participantsData = {
 
 describe("InstructorCohortView", () => {
   beforeEach(() => {
-    participantsQuery.mockReturnValue({ isPending: false, data: participantsData, error: null, refetch: vi.fn() });
+    useQuery.mockReturnValue({ isPending: false, data: dashboardData, refetch: vi.fn() });
+    phaseBoardQuery.mockImplementation(({ phase }: { phase: string }) => ({
+      isPending: false,
+      data:
+        phase === "BASIC"
+          ? {
+              state: "COLLECTING",
+              participants: [
+                {
+                  membershipId: 1,
+                  displayName: "Teo",
+                  role: "INSTRUCTOR",
+                  marks: [
+                    { date: "2027-01-05", slot: "AM" },
+                    { date: "2027-01-06", slot: "PM" },
+                  ],
+                },
+                {
+                  membershipId: 55,
+                  displayName: "Alice",
+                  role: "STUDENT",
+                  marks: [
+                    { date: "2027-01-05", slot: "AM" },
+                    { date: "2027-01-06", slot: "PM" },
+                  ],
+                },
+                {
+                  membershipId: 56,
+                  displayName: "Bob",
+                  role: "OBSERVER",
+                  marks: [{ date: "2027-01-05", slot: "PM" }],
+                },
+              ],
+            }
+          : { state: "COLLECTING", participants: [] },
+      error: null,
+    }));
+    participantsQuery.mockReturnValue({
+      isPending: false,
+      data: participantsData,
+      error: null,
+      refetch: vi.fn(),
+    });
     linksListQuery.mockReturnValue({ data: [], refetch: vi.fn() });
   });
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
+  });
+
+  it("uses the instructor-only phase boards to show a date-by-date common availability and manual phase choices", async () => {
+    const data = {
+      ...dashboardData,
+      marking: {
+        ...dashboardData.marking,
+        datesByPhase: { BASIC: ["2027-01-05", "2027-01-06"], ADVANCED: ["2027-01-06", "2027-01-07"] },
+      },
+      unscheduled: [
+        ...dashboardData.unscheduled,
+        {
+          lessonId: 20,
+          phase: "ADVANCED",
+          position: 1,
+          kind: "LESSON",
+          sequence: 1,
+          title: "Advanced Day 1",
+          length: 90,
+          meetingUrl: null,
+          state: "UNSCHEDULED",
+          date: null,
+          startTime: null,
+          endTime: null,
+        },
+      ],
+      attention: [
+        ...dashboardData.attention,
+        {
+          phase: "ADVANCED",
+          state: "NEEDS_AVAILABILITY",
+          roundRevision: 1,
+          open: true,
+          cancelledNotReplaced: 0,
+        },
+      ],
+    };
+    useQuery.mockReturnValue({ isPending: false, data, refetch: vi.fn() });
+    phaseBoardQuery.mockImplementation(({ phase }: { phase: string }) => ({
+      isPending: false,
+      data: {
+        state: "COLLECTING",
+        participants:
+          phase === "BASIC"
+            ? [
+                {
+                  membershipId: 1,
+                  displayName: "Teo",
+                  role: "INSTRUCTOR",
+                  marks: [
+                    { date: "2027-01-05", slot: "AM" },
+                    { date: "2027-01-06", slot: "PM" },
+                  ],
+                },
+                {
+                  membershipId: 55,
+                  displayName: "Alice",
+                  role: "STUDENT",
+                  marks: [
+                    { date: "2027-01-05", slot: "AM" },
+                    { date: "2027-01-06", slot: "PM" },
+                  ],
+                },
+                {
+                  membershipId: 56,
+                  displayName: "Bob",
+                  role: "OBSERVER",
+                  marks: [{ date: "2027-01-05", slot: "PM" }],
+                },
+              ]
+            : [
+                {
+                  membershipId: 1,
+                  displayName: "Teo",
+                  role: "INSTRUCTOR",
+                  marks: [{ date: "2027-01-06", slot: "PM" }],
+                },
+                {
+                  membershipId: 55,
+                  displayName: "Alice",
+                  role: "STUDENT",
+                  marks: [{ date: "2027-01-06", slot: "PM" }],
+                },
+              ],
+      },
+    }));
+    render(<InstructorCohortView cohortId={1} />);
+    expect(await screen.findByRole("heading", { name: "Common availability" })).toBeTruthy();
+    expect(screen.getByText("2027-01-05")).toBeTruthy();
+    expect(screen.getByText("2027-01-07")).toBeTruthy();
+    expect(screen.getAllByText(/AM common/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Not offered/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Observers are/)).toBeTruthy();
+    expect(screen.getByLabelText(/Basic final date.*Review the gold set/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/Basic final date.*Review the gold set/), {
+      target: { value: "2027-01-05#AM" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm Basic dates" }));
+    await waitFor(() => expect(confirmMutate).toHaveBeenCalled());
+  });
+
+  it("allows manual confirmation with only Basic open and does not refetch the disabled phase", async () => {
+    const dashboardRefetch = vi.fn().mockRejectedValue(new Error("refresh failed"));
+    const basicRefetch = vi.fn().mockResolvedValue(undefined);
+    const advancedRefetch = vi.fn().mockResolvedValue(undefined);
+    useQuery.mockReturnValue({ isPending: false, data: dashboardData, refetch: dashboardRefetch });
+    phaseBoardQuery.mockImplementation(({ phase }: { phase: string }, options: { enabled?: boolean }) => ({
+      isPending: options.enabled === false,
+      isFetching: false,
+      data:
+        phase === "BASIC"
+          ? {
+              state: "COLLECTING",
+              participants: [
+                {
+                  membershipId: 1,
+                  displayName: "Teo",
+                  role: "INSTRUCTOR",
+                  marks: [{ date: "2027-01-05", slot: "AM" }],
+                },
+                {
+                  membershipId: 55,
+                  displayName: "Alice",
+                  role: "STUDENT",
+                  marks: [{ date: "2027-01-05", slot: "AM" }],
+                },
+              ],
+            }
+          : undefined,
+      refetch: phase === "BASIC" ? basicRefetch : advancedRefetch,
+    }));
+    render(<InstructorCohortView cohortId={1} />);
+    const select = await screen.findByLabelText(/Basic final date.*Review the gold set/);
+    fireEvent.change(select, { target: { value: "2027-01-05#AM" } });
+    const confirmButton = screen.getByRole("button", { name: "Confirm Basic dates" });
+    expect(confirmButton).not.toBeDisabled();
+    fireEvent.click(confirmButton);
+    await waitFor(() => expect(confirmMutate).toHaveBeenCalled());
+    expect(basicRefetch).toHaveBeenCalledTimes(1);
+    expect(advancedRefetch).not.toHaveBeenCalled();
+    expect(await screen.findByText(/dates confirmed, but the view could not refresh/)).toBeTruthy();
+    expect(screen.queryByText("Could not confirm the selected dates.")).toBeNull();
   });
 
   it("flags the cancelled-not-replaced lesson and restores it explicitly", async () => {
@@ -202,7 +390,11 @@ describe("InstructorCohortView", () => {
     render(<InstructorCohortView cohortId={1} />);
     fireEvent.click(screen.getByRole("button", { name: "Save offered dates" }));
     await waitFor(() =>
-      expect(setOfferedMutate).toHaveBeenCalledWith({ cohortId: 1, phase: "BASIC", dates: ["2027-01-05", "2027-01-06"] })
+      expect(setOfferedMutate).toHaveBeenCalledWith({
+        cohortId: 1,
+        phase: "BASIC",
+        dates: ["2027-01-05", "2027-01-06"],
+      })
     );
   });
 
@@ -274,7 +466,9 @@ describe("InstructorCohortView", () => {
     const arg = setMineMutate.mock.calls[0][0];
     expect(arg.cohortId).toBe(1);
     expect(arg.phase).toBe("BASIC");
-    expect([...arg.marks].sort((a: { date: string }, b: { date: string }) => a.date.localeCompare(b.date))).toEqual([
+    expect(
+      [...arg.marks].sort((a: { date: string }, b: { date: string }) => a.date.localeCompare(b.date))
+    ).toEqual([
       { date: "2027-01-05", slot: "AM" },
       { date: "2027-01-06", slot: "PM" },
     ]);
@@ -283,7 +477,13 @@ describe("InstructorCohortView", () => {
   it("shows the instructor's saved marks as pressed and clears one on a second tap", async () => {
     useQuery.mockReturnValue({
       isPending: false,
-      data: { ...dashboardData, marking: { ...dashboardData.marking, myMarks: { BASIC: [{ date: "2027-01-05", slot: "PM" }], ADVANCED: [] } } },
+      data: {
+        ...dashboardData,
+        marking: {
+          ...dashboardData.marking,
+          myMarks: { BASIC: [{ date: "2027-01-05", slot: "PM" }], ADVANCED: [] },
+        },
+      },
       error: null,
       refetch: vi.fn(),
     });
@@ -295,13 +495,18 @@ describe("InstructorCohortView", () => {
     fireEvent.click(pm);
     expect(pm.getAttribute("aria-pressed")).toBe("false");
     fireEvent.click(screen.getByRole("button", { name: "Save my availability" }));
-    await waitFor(() => expect(setMineMutate).toHaveBeenCalledWith({ cohortId: 1, phase: "BASIC", marks: [] }));
+    await waitFor(() =>
+      expect(setMineMutate).toHaveBeenCalledWith({ cohortId: 1, phase: "BASIC", marks: [] })
+    );
   });
 
   it("offers no instructor grid until offered dates exist", () => {
     useQuery.mockReturnValue({
       isPending: false,
-      data: { ...dashboardData, marking: { ...dashboardData.marking, datesByPhase: { BASIC: [], ADVANCED: [] } } },
+      data: {
+        ...dashboardData,
+        marking: { ...dashboardData.marking, datesByPhase: { BASIC: [], ADVANCED: [] } },
+      },
       error: null,
       refetch: vi.fn(),
     });
@@ -316,14 +521,18 @@ describe("InstructorCohortView", () => {
     expect(screen.getByText("Confirmed by participant")).toBeTruthy();
     expect(screen.getByText(/no email/)).toBeTruthy();
     // Instructor row is account-linked: no edit. Alice and Bob get one each.
-    const roster = within(screen.getByRole("heading", { name: "Participants" }).closest("section") as HTMLElement);
+    const roster = within(
+      screen.getByRole("heading", { name: "Participants" }).closest("section") as HTMLElement
+    );
     expect(roster.getAllByRole("button", { name: "Edit" })).toHaveLength(2);
   });
 
   it("edits a participant's details through updateParticipant", async () => {
     useQuery.mockReturnValue({ isPending: false, data: dashboardData, error: null, refetch: vi.fn() });
     render(<InstructorCohortView cohortId={1} />);
-    const roster = within(screen.getByRole("heading", { name: "Participants" }).closest("section") as HTMLElement);
+    const roster = within(
+      screen.getByRole("heading", { name: "Participants" }).closest("section") as HTMLElement
+    );
     fireEvent.click(roster.getAllByRole("button", { name: "Edit" })[0]); // Alice
     const emailInput = screen.getByDisplayValue("alice@example.com");
     fireEvent.change(emailInput, { target: { value: "alice-new@example.com" } });
@@ -376,14 +585,18 @@ describe("InstructorCohortView", () => {
   });
 
   it("shows the server's real reason for a non-validation failure, not a catch-all URL message", async () => {
-    meetingUrlMutate.mockRejectedValue(Object.assign(new Error("Only instructors can do this"), { data: { code: "FORBIDDEN" } }));
+    meetingUrlMutate.mockRejectedValue(
+      Object.assign(new Error("Only instructors can do this"), { data: { code: "FORBIDDEN" } })
+    );
     render(<InstructorCohortView cohortId={1} />);
     fireEvent.click(screen.getAllByRole("checkbox")[0]);
     fireEvent.change(screen.getByPlaceholderText(/meeting link for the ticked sessions/), {
       target: { value: "https://meet.example.com/abc" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Set link" }));
-    await waitFor(() => expect(screen.getByText(/Could not save the link: Only instructors can do this/)).toBeTruthy());
+    await waitFor(() =>
+      expect(screen.getByText(/Could not save the link: Only instructors can do this/)).toBeTruthy()
+    );
     expect(screen.queryByText(/not a valid link/)).toBeNull();
   });
 
@@ -424,17 +637,30 @@ describe("InstructorCohortView", () => {
         data: [{ membershipId: 55, links: [{ linkId: 9, status: "active" }] }],
         refetch: vi.fn(),
       });
-      issueMutate.mockResolvedValue({ issued: [{ membershipId: 55, displayName: "Alice", role: "STUDENT", token: "t2" }], alreadyActive: [] });
+      issueMutate.mockResolvedValue({
+        issued: [{ membershipId: 55, displayName: "Alice", role: "STUDENT", token: "t2" }],
+        alreadyActive: [],
+      });
       render(<InstructorCohortView cohortId={1} />);
       fireEvent.click(screen.getByRole("button", { name: "Replace link" }));
       expect(issueMutate).not.toHaveBeenCalled();
       fireEvent.click(screen.getByRole("button", { name: /Yes, replace/ }));
-      await waitFor(() => expect(issueMutate).toHaveBeenCalledWith({ cohortId: 1, membershipId: 55, replace: true }));
+      await waitFor(() =>
+        expect(issueMutate).toHaveBeenCalledWith({ cohortId: 1, membershipId: 55, replace: true })
+      );
     });
 
     it("revoke calls revoke for the active link only", async () => {
       linksListQuery.mockReturnValue({
-        data: [{ membershipId: 55, links: [{ linkId: 9, status: "active" }, { linkId: 8, status: "revoked" }] }],
+        data: [
+          {
+            membershipId: 55,
+            links: [
+              { linkId: 9, status: "active" },
+              { linkId: 8, status: "revoked" },
+            ],
+          },
+        ],
         refetch: vi.fn(),
       });
       revokeMutate.mockResolvedValue({});
@@ -453,7 +679,9 @@ describe("InstructorCohortView", () => {
     it("deletes an unscheduled item only after the confirm dialog", async () => {
       const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
       render(<InstructorCohortView cohortId={1} />);
-      const section = within(screen.getByRole("heading", { name: "Course lessons" }).closest("section") as HTMLElement);
+      const section = within(
+        screen.getByRole("heading", { name: "Course lessons" }).closest("section") as HTMLElement
+      );
       // Two deletable rows (cancelled item 11, unscheduled item 12); the second is item 12.
       fireEvent.click(section.getAllByRole("button", { name: "Delete" })[1]);
       expect(deleteLessonMutate).not.toHaveBeenCalled();
@@ -466,9 +694,10 @@ describe("InstructorCohortView", () => {
     it("moves a movable item earlier; a scheduled neighbour blocks moving across it", async () => {
       render(<InstructorCohortView cohortId={1} />);
       // Item 11 sits under scheduled item 10: it cannot move up across it.
-      expect((screen.getByRole("button", { name: "Move Direct Claude Code earlier" }) as HTMLButtonElement).disabled).toBe(
-        true
-      );
+      expect(
+        (screen.getByRole("button", { name: "Move Direct Claude Code earlier" }) as HTMLButtonElement)
+          .disabled
+      ).toBe(true);
       // A delivered (HELD) row is an anchor too: no edit, no delete, no moves -
       // it renders no action controls at all, so there is nothing to press.
       expect(screen.queryByRole("button", { name: "Move Capstone review earlier" })).toBeNull();
@@ -478,7 +707,11 @@ describe("InstructorCohortView", () => {
       fireEvent.click(screen.getByRole("button", { name: "Move Review the gold set earlier" }));
       // The payload covers every item of the phase exactly once, HELD included.
       await waitFor(() =>
-        expect(reorderMutate).toHaveBeenCalledWith({ cohortId: 1, phase: "BASIC", lessonIds: [10, 12, 11, 13] })
+        expect(reorderMutate).toHaveBeenCalledWith({
+          cohortId: 1,
+          phase: "BASIC",
+          lessonIds: [10, 12, 11, 13],
+        })
       );
     });
 

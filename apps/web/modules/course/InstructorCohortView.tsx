@@ -1,11 +1,10 @@
 "use client";
 
-import { useState } from "react";
-
 import { trpc } from "app/_trpc/trpc";
-
-import { MonthCalendar } from "./MonthCalendar";
+import { useState } from "react";
+import { CommonAvailabilityPanel } from "./CommonAvailabilityPanel";
 import styles from "./course-ink.module.css";
+import { MonthCalendar } from "./MonthCalendar";
 import { describeRange, expandWorkingDays } from "./offeredRange";
 
 type Phase = "BASIC" | "ADVANCED";
@@ -17,7 +16,8 @@ type ProposedSet = {
   slots: { lessonId: number; date: string; startMin: number; endMin: number }[];
 };
 
-const minToLabel = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+const minToLabel = (m: number) =>
+  `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 
 // Instructor console for one cohort (YC, 29 Nov 2026: the instructor's
 // agent must be able to run the whole flow). Offered dates are the
@@ -42,6 +42,17 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
   const reorderLessons = trpc.viewer.course.lessons.reorder.useMutation();
   const setMine = trpc.viewer.course.availability.setMine.useMutation();
   const linkList = trpc.viewer.course.links.list.useQuery({ cohortId });
+  const basicPhaseOpen = dashboard.data?.attention.find((item) => item.phase === "BASIC")?.open === true;
+  const advancedPhaseOpen =
+    dashboard.data?.attention.find((item) => item.phase === "ADVANCED")?.open === true;
+  const phaseBoardBasic = trpc.viewer.course.availability.listForPhase.useQuery(
+    { cohortId, phase: "BASIC" },
+    { enabled: basicPhaseOpen }
+  );
+  const phaseBoardAdvanced = trpc.viewer.course.availability.listForPhase.useQuery(
+    { cohortId, phase: "ADVANCED" },
+    { enabled: advancedPhaseOpen }
+  );
   const issueLink = trpc.viewer.course.links.issue.useMutation();
   const revokeLink = trpc.viewer.course.links.revoke.useMutation();
 
@@ -121,7 +132,8 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
     setMessage(null);
     const d = dashboard.data;
     const displayed =
-      offeredDraft[phase] ?? (d?.marking.provisional[phase] ? "" : (d?.marking.datesByPhase[phase] ?? []).join("\n"));
+      offeredDraft[phase] ??
+      (d?.marking.provisional[phase] ? "" : (d?.marking.datesByPhase[phase] ?? []).join("\n"));
     const dates = displayed
       .split(/[\n,]+/)
       .map((s) => s.trim())
@@ -140,8 +152,12 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
     const tz = d?.timezone || "Asia/Singapore";
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date());
     const shown =
-      offeredDraft[phase] ?? (d?.marking.provisional[phase] ? "" : (d?.marking.datesByPhase[phase] ?? []).join("\n"));
-    const existing = shown.split(/[\n,]+/).map((x) => x.trim()).filter(Boolean);
+      offeredDraft[phase] ??
+      (d?.marking.provisional[phase] ? "" : (d?.marking.datesByPhase[phase] ?? []).join("\n"));
+    const existing = shown
+      .split(/[\n,]+/)
+      .map((x) => x.trim())
+      .filter(Boolean);
     const res = expandWorkingDays(r.start, r.end, today, existing);
     if (!res.error) setOfferedDraft((prev) => ({ ...prev, [phase]: res.dates.join("\n") }));
     setRangeNote((prev) => ({ ...prev, [phase]: describeRange(res) }));
@@ -166,6 +182,10 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
         return { date, slot: slot as "AM" | "PM" };
       });
       await setMine.mutateAsync({ cohortId, phase, marks });
+      await Promise.all([
+        ...(basicPhaseOpen ? [phaseBoardBasic.refetch()] : []),
+        ...(advancedPhaseOpen ? [phaseBoardAdvanced.refetch()] : []),
+      ]);
       setMyMarkDraft((prev) => {
         const { [phase]: _drop, ...rest } = prev;
         return rest;
@@ -207,6 +227,24 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
     }
   };
 
+  const confirmManualDates = async (
+    phase: Phase,
+    slots: { lessonId: number; date: string; slot: "AM" | "PM" }[],
+    allowSameDay: boolean
+  ) => {
+    await confirmSchedule.mutateAsync({ cohortId, phase, slots, allowSameDay });
+    setMessage(`${PHASE_LABEL[phase]}: manually selected dates confirmed.`);
+    try {
+      await Promise.all([
+        dashboard.refetch(),
+        ...(basicPhaseOpen ? [phaseBoardBasic.refetch()] : []),
+        ...(advancedPhaseOpen ? [phaseBoardAdvanced.refetch()] : []),
+      ]);
+    } catch {
+      setMessage(`${PHASE_LABEL[phase]}: dates confirmed, but the view could not refresh.`);
+    }
+  };
+
   const mark = async (lessonId: number, status: "SCHEDULED" | "HELD" | "CANCELLED") => {
     setMessage(null);
     try {
@@ -245,7 +283,11 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
   // Same tie-break as the server (sequence, position, id): an EVENT placed
   // by midpoint has sequence != position, so the orders can differ.
   const courseItems = [...(d?.scheduled ?? []), ...(d?.unscheduled ?? [])].sort(
-    (a, b) => a.phase.localeCompare(b.phase) || a.sequence - b.sequence || a.position - b.position || a.lessonId - b.lessonId
+    (a, b) =>
+      a.phase.localeCompare(b.phase) ||
+      a.sequence - b.sequence ||
+      a.position - b.position ||
+      a.lessonId - b.lessonId
   );
   const itemsByPhase = (phase: Phase) => courseItems.filter((l) => l.phase === phase);
   const isMovable = (l: (typeof courseItems)[number]) => l.state === "UNSCHEDULED" || l.state === "CANCELLED";
@@ -302,7 +344,11 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
       const r = await addParticipants.mutateAsync({
         cohortId,
         participants: [
-          { displayName: newName.trim(), role: newRole, ...(newEmail.trim() ? { email: newEmail.trim() } : {}) },
+          {
+            displayName: newName.trim(),
+            role: newRole,
+            ...(newEmail.trim() ? { email: newEmail.trim() } : {}),
+          },
         ],
       });
       setMessage(
@@ -319,17 +365,25 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
   };
 
   const activeLinksFor = (membershipId: number) =>
-    (linkList.data?.find((l) => l.membershipId === membershipId)?.links ?? []).filter((l) => l.status === "active");
+    (linkList.data?.find((l) => l.membershipId === membershipId)?.links ?? []).filter(
+      (l) => l.status === "active"
+    );
 
   const getLink = async (membershipId: number, replace: boolean) => {
     setMessage(null);
     setConfirmReplace(null);
     try {
-      const r = await issueLink.mutateAsync({ cohortId, membershipId, ...(replace ? { replace: true } : {}) });
+      const r = await issueLink.mutateAsync({
+        cohortId,
+        membershipId,
+        ...(replace ? { replace: true } : {}),
+      });
       const issued = r.issued[0];
       if (issued) {
         setShownLink({ membershipId, url: `${window.location.origin}/course/join/${issued.token}` });
-        setMessage("Link created. It is shown once, below. Nothing was emailed. Copy it and hand it over yourself.");
+        setMessage(
+          "Link created. It is shown once, below. Nothing was emailed. Copy it and hand it over yourself."
+        );
       } else {
         setMessage("That participant already has an active link. Use Replace link to issue a new one.");
       }
@@ -408,7 +462,9 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
     try {
       const r = await requestReschedule.mutateAsync({ cohortId, phase });
       setMessage(
-        r.joinedExistingRound ? "A reschedule round is already open - your request joined it." : "Reschedule round opened; everyone is re-polled."
+        r.joinedExistingRound
+          ? "A reschedule round is already open - your request joined it."
+          : "Reschedule round opened; everyone is re-polled."
       );
       await dashboard.refetch();
     } catch (e) {
@@ -420,7 +476,9 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
     if (urlSel.size === 0) return;
     try {
       await setMeetingUrls.mutateAsync({ cohortId, lessonIds: Array.from(urlSel), meetingUrl: url });
-      setMessage(url ? "Meeting link set on the selected sessions." : "Meeting link cleared on the selected sessions.");
+      setMessage(
+        url ? "Meeting link set on the selected sessions." : "Meeting link cleared on the selected sessions."
+      );
       setUrlSel(new Set());
       setUrlDraft("");
       await dashboard.refetch();
@@ -540,86 +598,89 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
           <h2 className={styles.sectionTitle}>Course lessons</h2>
           <hr className={styles.hairline} />
           <p className={styles.muted}>
-            Every lesson and event in teaching order, with its length. The scheduler uses this list to work out how
-            many sessions are needed and how long each one is. Use Up and Down to change the teaching order of items
-            that are not scheduled or held, and Delete to remove one. A scheduled session cannot be edited, moved or
-            deleted here: cancel its date and re-propose first. A delivered session cannot be changed.
+            Every lesson and event in teaching order, with its length. The scheduler uses this list to work
+            out how many sessions are needed and how long each one is. Use Up and Down to change the teaching
+            order of items that are not scheduled or held, and Delete to remove one. A scheduled session
+            cannot be edited, moved or deleted here: cancel its date and re-propose first. A delivered session
+            cannot be changed.
           </p>
           {courseItems.map((l) => (
-              <div className={styles.sessionRow} key={`cl-${l.lessonId}`}>
-                {lessonEdit?.id === l.lessonId ? (
-                  <span className={styles.actions}>
-                    <input
-                      className={styles.linkInput}
-                      aria-label="Title"
-                      value={lessonEdit.title}
-                      onChange={(e) => setLessonEdit({ ...lessonEdit, title: e.target.value })}
-                    />
-                    <input
-                      className={styles.linkInput}
-                      aria-label="Length in minutes"
-                      inputMode="numeric"
-                      value={lessonEdit.length}
-                      onChange={(e) => setLessonEdit({ ...lessonEdit, length: e.target.value })}
-                    />
-                    <button className={styles.primary} disabled={updateLesson.isPending} onClick={saveLesson}>
-                      Save
-                    </button>
-                    <button className={styles.ghost} onClick={() => setLessonEdit(null)}>
-                      Cancel
-                    </button>
+            <div className={styles.sessionRow} key={`cl-${l.lessonId}`}>
+              {lessonEdit?.id === l.lessonId ? (
+                <span className={styles.actions}>
+                  <input
+                    className={styles.linkInput}
+                    aria-label="Title"
+                    value={lessonEdit.title}
+                    onChange={(e) => setLessonEdit({ ...lessonEdit, title: e.target.value })}
+                  />
+                  <input
+                    className={styles.linkInput}
+                    aria-label="Length in minutes"
+                    inputMode="numeric"
+                    value={lessonEdit.length}
+                    onChange={(e) => setLessonEdit({ ...lessonEdit, length: e.target.value })}
+                  />
+                  <button className={styles.primary} disabled={updateLesson.isPending} onClick={saveLesson}>
+                    Save
+                  </button>
+                  <button className={styles.ghost} onClick={() => setLessonEdit(null)}>
+                    Cancel
+                  </button>
+                </span>
+              ) : (
+                <>
+                  <span>
+                    {l.kind === "EVENT" ? l.title : `${PHASE_LABEL[l.phase]} ${l.position}. ${l.title}`}
+                    {" - "}
+                    {l.length} min
                   </span>
-                ) : (
-                  <>
-                    <span>
-                      {l.kind === "EVENT" ? l.title : `${PHASE_LABEL[l.phase]} ${l.position}. ${l.title}`}
-                      {" - "}
-                      {l.length} min
+                  <span className={styles.actions}>
+                    <span className={styles.tag}>
+                      {l.state === "UNSCHEDULED"
+                        ? "Not scheduled"
+                        : l.state === "SCHEDULED"
+                          ? "Scheduled"
+                          : l.state === "HELD"
+                            ? "Held"
+                            : "Cancelled"}
                     </span>
-                    <span className={styles.actions}>
-                      <span className={styles.tag}>
-                        {l.state === "UNSCHEDULED"
-                          ? "Not scheduled"
-                          : l.state === "SCHEDULED"
-                            ? "Scheduled"
-                            : l.state === "HELD"
-                              ? "Held"
-                              : "Cancelled"}
-                      </span>
-                      {(l.state === "UNSCHEDULED" || l.state === "CANCELLED") && (
-                        <>
-                          <button
-                            className={styles.ghost}
-                            onClick={() => setLessonEdit({ id: l.lessonId, title: l.title, length: String(l.length) })}>
-                            Edit
-                          </button>
-                          <button
-                            className={styles.ghost}
-                            aria-label={`Move ${l.title} earlier`}
-                            disabled={reorderLessons.isPending || !canMove(l).up}
-                            onClick={() => moveItem(l.phase, l.lessonId, -1)}>
-                            Up
-                          </button>
-                          <button
-                            className={styles.ghost}
-                            aria-label={`Move ${l.title} later`}
-                            disabled={reorderLessons.isPending || !canMove(l).down}
-                            onClick={() => moveItem(l.phase, l.lessonId, 1)}>
-                            Down
-                          </button>
-                          <button
-                            className={styles.ghost}
-                            disabled={deleteLesson.isPending}
-                            onClick={() => removeItem(l)}>
-                            Delete
-                          </button>
-                        </>
-                      )}
-                    </span>
-                  </>
-                )}
-              </div>
-            ))}
+                    {(l.state === "UNSCHEDULED" || l.state === "CANCELLED") && (
+                      <>
+                        <button
+                          className={styles.ghost}
+                          onClick={() =>
+                            setLessonEdit({ id: l.lessonId, title: l.title, length: String(l.length) })
+                          }>
+                          Edit
+                        </button>
+                        <button
+                          className={styles.ghost}
+                          aria-label={`Move ${l.title} earlier`}
+                          disabled={reorderLessons.isPending || !canMove(l).up}
+                          onClick={() => moveItem(l.phase, l.lessonId, -1)}>
+                          Up
+                        </button>
+                        <button
+                          className={styles.ghost}
+                          aria-label={`Move ${l.title} later`}
+                          disabled={reorderLessons.isPending || !canMove(l).down}
+                          onClick={() => moveItem(l.phase, l.lessonId, 1)}>
+                          Down
+                        </button>
+                        <button
+                          className={styles.ghost}
+                          disabled={deleteLesson.isPending}
+                          onClick={() => removeItem(l)}>
+                          Delete
+                        </button>
+                      </>
+                    )}
+                  </span>
+                </>
+              )}
+            </div>
+          ))}
         </section>
 
         {phases.map((phase) => {
@@ -631,7 +692,8 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
                 <hr className={styles.hairline} />
                 <p className={styles.muted}>
                   This phase is not open yet. Opening it releases every {PHASE_LABEL[phase]} session for
-                  availability collection, so participants can mark their days. Opening does not book anything.
+                  availability collection, so participants can mark their days. Opening does not book
+                  anything.
                 </p>
                 <div className={styles.actions}>
                   <button
@@ -655,8 +717,9 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
               </p>
               {d.marking.holidayListEndsAt && (
                 <div className={styles.notice} role="note">
-                  The Singapore public-holiday list ends {d.marking.holidayListEndsAt}. Dates after that cannot be
-                  offered until the list is updated, and a participant's provisional window stops there.
+                  The Singapore public-holiday list ends {d.marking.holidayListEndsAt}. Dates after that
+                  cannot be offered until the list is updated, and a participant's provisional window stops
+                  there.
                 </div>
               )}
               <div className={styles.actions} style={{ alignItems: "center" }}>
@@ -667,7 +730,10 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
                     aria-label={`${PHASE_LABEL[phase]} range start`}
                     value={rangeDraft[phase]?.start ?? ""}
                     onChange={(e) =>
-                      setRangeDraft((prev) => ({ ...prev, [phase]: { start: e.target.value, end: prev[phase]?.end ?? "" } }))
+                      setRangeDraft((prev) => ({
+                        ...prev,
+                        [phase]: { start: e.target.value, end: prev[phase]?.end ?? "" },
+                      }))
                     }
                   />
                 </label>
@@ -678,7 +744,10 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
                     aria-label={`${PHASE_LABEL[phase]} range end`}
                     value={rangeDraft[phase]?.end ?? ""}
                     onChange={(e) =>
-                      setRangeDraft((prev) => ({ ...prev, [phase]: { start: prev[phase]?.start ?? "", end: e.target.value } }))
+                      setRangeDraft((prev) => ({
+                        ...prev,
+                        [phase]: { start: prev[phase]?.start ?? "", end: e.target.value },
+                      }))
                     }
                   />
                 </label>
@@ -693,19 +762,35 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
               )}
               <textarea
                 rows={4}
-                style={{ width: "100%", boxSizing: "border-box", padding: "8px 12px", font: "inherit", background: "var(--paper)", border: "1px solid rgba(10,10,11,0.4)" }}
+                style={{
+                  width: "100%",
+                  boxSizing: "border-box",
+                  padding: "8px 12px",
+                  font: "inherit",
+                  background: "var(--paper)",
+                  border: "1px solid rgba(10,10,11,0.4)",
+                }}
                 value={offeredDraft[phase] ?? (d.marking.provisional[phase] ? "" : offered.join("\n"))}
                 placeholder="2027-01-05&#10;2027-01-06"
                 onChange={(e) => setOfferedDraft((prev) => ({ ...prev, [phase]: e.target.value }))}
               />
               <div className={styles.actions}>
-                <button className={styles.ghost} disabled={setOfferedDates.isPending} onClick={() => saveOffered(phase)}>
+                <button
+                  className={styles.ghost}
+                  disabled={setOfferedDates.isPending}
+                  onClick={() => saveOffered(phase)}>
                   Save offered dates
                 </button>
-                <button className={styles.ghost} disabled={proposeSchedule.isPending} onClick={() => propose(phase)}>
+                <button
+                  className={styles.ghost}
+                  disabled={proposeSchedule.isPending}
+                  onClick={() => propose(phase)}>
                   Propose schedule
                 </button>
-                <button className={styles.ghost} disabled={requestReschedule.isPending} onClick={() => reschedule(phase)}>
+                <button
+                  className={styles.ghost}
+                  disabled={requestReschedule.isPending}
+                  onClick={() => reschedule(phase)}>
                   Request reschedule (re-poll)
                 </button>
               </div>
@@ -714,8 +799,8 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
                 Your availability
               </h3>
               <p className={styles.muted}>
-                You are a required attendee, so a proposal only uses days you mark here too. Re-polling clears your marks
-                with everyone else&apos;s.
+                You are a required attendee, so a proposal only uses days you mark here too. Re-polling clears
+                your marks with everyone else&apos;s.
               </p>
               {offered.length === 0 ? (
                 <p className={styles.muted}>Set offered dates first.</p>
@@ -737,7 +822,9 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
 
               {proposed && proposed.phase === phase && (
                 <div className={styles.notice}>
-                  <p className={styles.muted}>Proposed set - review before confirming. This exact set is written.</p>
+                  <p className={styles.muted}>
+                    Proposed set - review before confirming. This exact set is written.
+                  </p>
                   {proposed.slots.map((s) => (
                     <div className={styles.sessionRow} key={s.lessonId}>
                       <span>{labelFor(s.lessonId)}</span>
@@ -759,6 +846,23 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
             </section>
           );
         })}
+
+        <CommonAvailabilityPanel
+          phases={phases}
+          datesByPhase={d.marking.datesByPhase}
+          boards={{ BASIC: phaseBoardBasic.data, ADVANCED: phaseBoardAdvanced.data }}
+          states={{ BASIC: phaseBoardBasic.data?.state, ADVANCED: phaseBoardAdvanced.data?.state }}
+          lessonsByPhase={{
+            BASIC: itemsByPhase("BASIC")
+              .filter((lesson) => lesson.state === "UNSCHEDULED")
+              .map((lesson) => ({ lessonId: lesson.lessonId, label: labelFor(lesson.lessonId) })),
+            ADVANCED: itemsByPhase("ADVANCED")
+              .filter((lesson) => lesson.state === "UNSCHEDULED")
+              .map((lesson) => ({ lessonId: lesson.lessonId, label: labelFor(lesson.lessonId) })),
+          }}
+          pending={phaseBoardBasic.isFetching || phaseBoardAdvanced.isFetching}
+          onConfirm={confirmManualDates}
+        />
 
         <section className={styles.section}>
           <h2 className={styles.sectionTitle}>Participants</h2>
@@ -782,7 +886,10 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
                     />
                   </span>
                   <span className={styles.actions}>
-                    <button className={styles.primary} disabled={updateParticipant.isPending} onClick={saveEdit}>
+                    <button
+                      className={styles.primary}
+                      disabled={updateParticipant.isPending}
+                      onClick={saveEdit}>
                       Save
                     </button>
                     <button className={styles.ghost} onClick={() => setEditing(null)}>
@@ -797,12 +904,16 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
                     {p.email ? ` - ${p.email}` : " - no email"}
                   </span>
                   <span className={styles.actions}>
-                    {p.email && p.emailConfirmed && <span className={styles.tag}>Confirmed by participant</span>}
+                    {p.email && p.emailConfirmed && (
+                      <span className={styles.tag}>Confirmed by participant</span>
+                    )}
                     {p.email && !p.emailConfirmed && <span className={styles.tag}>Unconfirmed</span>}
                     {!p.accountLinked && (
                       <button
                         className={styles.ghost}
-                        onClick={() => setEditing({ id: p.membershipId, name: p.displayName, email: p.email ?? "" })}>
+                        onClick={() =>
+                          setEditing({ id: p.membershipId, name: p.displayName, email: p.email ?? "" })
+                        }>
                         Edit
                       </button>
                     )}
@@ -825,7 +936,9 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
                                 className={styles.ghost}
                                 style={{ minHeight: 44 }}
                                 disabled={issueLink.isPending}
-                                onClick={() => (active ? setConfirmReplace(p.membershipId) : getLink(p.membershipId, false))}>
+                                onClick={() =>
+                                  active ? setConfirmReplace(p.membershipId) : getLink(p.membershipId, false)
+                                }>
                                 {active ? "Replace link" : "Get personal link"}
                               </button>
                             )}
@@ -860,7 +973,10 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
                     <button className={styles.primary} style={{ minHeight: 44 }} onClick={copyShown}>
                       Copy link
                     </button>
-                    <button className={styles.ghost} style={{ minHeight: 44 }} onClick={() => setShownLink(null)}>
+                    <button
+                      className={styles.ghost}
+                      style={{ minHeight: 44 }}
+                      onClick={() => setShownLink(null)}>
                       Hide
                     </button>
                   </span>
@@ -869,8 +985,8 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
             </div>
           ))}
           <p className={styles.muted}>
-            Add a participant. Email is optional - without one you reach them by handing them their personal link
-            directly. Notices stay off until you approve the wording.
+            Add a participant. Email is optional - without one you reach them by handing them their personal
+            link directly. Notices stay off until you approve the wording.
           </p>
           <div className={styles.actions}>
             <input
@@ -906,18 +1022,40 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
           <h2 className={styles.sectionTitle}>Add an event</h2>
           <hr className={styles.hairline} />
           <p className={styles.muted}>
-            A clinic, presentation or any other session, with its own length, placed after the item you pick. A
-            session shorter than 90 minutes starts at the slot start and fits inside the slot students marked. A
-            longer one needs a custom time every attendee agrees to.
+            A clinic, presentation or any other session, with its own length, placed after the item you pick.
+            A session shorter than 90 minutes starts at the slot start and fits inside the slot students
+            marked. A longer one needs a custom time every attendee agrees to.
           </p>
           <div className={styles.actions}>
-            <select className={styles.input} value={evPhase} onChange={(e) => { setEvPhase(e.target.value as Phase); setEvAfter(""); }}>
+            <select
+              className={styles.input}
+              value={evPhase}
+              onChange={(e) => {
+                setEvPhase(e.target.value as Phase);
+                setEvAfter("");
+              }}>
               <option value="BASIC">Basic Phase</option>
               <option value="ADVANCED">Advanced Phase</option>
             </select>
-            <input className={styles.input} placeholder="Title" value={evTitle} onChange={(e) => setEvTitle(e.target.value)} />
-            <input className={styles.input} inputMode="numeric" aria-label="Length in minutes" placeholder="minutes" value={evLength} onChange={(e) => setEvLength(e.target.value)} />
-            <select className={styles.input} aria-label="Place after" value={evAfter} onChange={(e) => setEvAfter(e.target.value)}>
+            <input
+              className={styles.input}
+              placeholder="Title"
+              value={evTitle}
+              onChange={(e) => setEvTitle(e.target.value)}
+            />
+            <input
+              className={styles.input}
+              inputMode="numeric"
+              aria-label="Length in minutes"
+              placeholder="minutes"
+              value={evLength}
+              onChange={(e) => setEvLength(e.target.value)}
+            />
+            <select
+              className={styles.input}
+              aria-label="Place after"
+              value={evAfter}
+              onChange={(e) => setEvAfter(e.target.value)}>
               <option value="">First in the phase</option>
               {[...d.scheduled, ...d.unscheduled]
                 .filter((l) => l.phase === evPhase)
@@ -928,19 +1066,28 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
                   </option>
                 ))}
             </select>
-            <select className={styles.input} aria-label="Online or physical" value={evMode} onChange={(e) => setEvMode(e.target.value as typeof evMode)}>
+            <select
+              className={styles.input}
+              aria-label="Online or physical"
+              value={evMode}
+              onChange={(e) => setEvMode(e.target.value as typeof evMode)}>
               <option value="EITHER">Online or physical</option>
               <option value="PHYSICAL_ONLY">Physical only</option>
               <option value="ONLINE_ONLY">Online only</option>
             </select>
           </div>
           <label className={styles.muted}>
-            <input type="checkbox" checked={evAudience} onChange={(e) => setEvAudience(e.target.checked)} /> Every
-            student and I must attend (required)
+            <input type="checkbox" checked={evAudience} onChange={(e) => setEvAudience(e.target.checked)} />{" "}
+            Every student and I must attend (required)
           </label>{" "}
           <button
             className={styles.primary}
-            disabled={createLesson.isPending || !evAudience || evTitle.trim().length === 0 || !Number.isInteger(Number(evLength))}
+            disabled={
+              createLesson.isPending ||
+              !evAudience ||
+              evTitle.trim().length === 0 ||
+              !Number.isInteger(Number(evLength))
+            }
             onClick={addEvent}>
             Add event
           </button>
