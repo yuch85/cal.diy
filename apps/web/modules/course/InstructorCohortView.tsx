@@ -42,13 +42,16 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
   const reorderLessons = trpc.viewer.course.lessons.reorder.useMutation();
   const setMine = trpc.viewer.course.availability.setMine.useMutation();
   const linkList = trpc.viewer.course.links.list.useQuery({ cohortId });
+  const basicPhaseOpen = dashboard.data?.attention.find((item) => item.phase === "BASIC")?.open === true;
+  const advancedPhaseOpen =
+    dashboard.data?.attention.find((item) => item.phase === "ADVANCED")?.open === true;
   const phaseBoardBasic = trpc.viewer.course.availability.listForPhase.useQuery(
     { cohortId, phase: "BASIC" },
-    { enabled: dashboard.data?.attention.find((item) => item.phase === "BASIC")?.open === true }
+    { enabled: basicPhaseOpen }
   );
   const phaseBoardAdvanced = trpc.viewer.course.availability.listForPhase.useQuery(
     { cohortId, phase: "ADVANCED" },
-    { enabled: dashboard.data?.attention.find((item) => item.phase === "ADVANCED")?.open === true }
+    { enabled: advancedPhaseOpen }
   );
   const issueLink = trpc.viewer.course.links.issue.useMutation();
   const revokeLink = trpc.viewer.course.links.revoke.useMutation();
@@ -179,7 +182,10 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
         return { date, slot: slot as "AM" | "PM" };
       });
       await setMine.mutateAsync({ cohortId, phase, marks });
-      await Promise.all([phaseBoardBasic.refetch(), phaseBoardAdvanced.refetch()]);
+      await Promise.all([
+        ...(basicPhaseOpen ? [phaseBoardBasic.refetch()] : []),
+        ...(advancedPhaseOpen ? [phaseBoardAdvanced.refetch()] : []),
+      ]);
       setMyMarkDraft((prev) => {
         const { [phase]: _drop, ...rest } = prev;
         return rest;
@@ -228,7 +234,15 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
   ) => {
     await confirmSchedule.mutateAsync({ cohortId, phase, slots, allowSameDay });
     setMessage(`${PHASE_LABEL[phase]}: manually selected dates confirmed.`);
-    await Promise.all([dashboard.refetch(), phaseBoardBasic.refetch(), phaseBoardAdvanced.refetch()]);
+    try {
+      await Promise.all([
+        dashboard.refetch(),
+        ...(basicPhaseOpen ? [phaseBoardBasic.refetch()] : []),
+        ...(advancedPhaseOpen ? [phaseBoardAdvanced.refetch()] : []),
+      ]);
+    } catch {
+      setMessage(`${PHASE_LABEL[phase]}: dates confirmed, but the view could not refresh.`);
+    }
   };
 
   const mark = async (lessonId: number, status: "SCHEDULED" | "HELD" | "CANCELLED") => {
@@ -846,7 +860,7 @@ export default function InstructorCohortView({ cohortId }: { cohortId: number })
               .filter((lesson) => lesson.state === "UNSCHEDULED")
               .map((lesson) => ({ lessonId: lesson.lessonId, label: labelFor(lesson.lessonId) })),
           }}
-          pending={phaseBoardBasic.isPending || phaseBoardAdvanced.isPending}
+          pending={phaseBoardBasic.isFetching || phaseBoardAdvanced.isFetching}
           onConfirm={confirmManualDates}
         />
 

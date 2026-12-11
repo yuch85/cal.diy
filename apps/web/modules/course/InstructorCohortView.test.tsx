@@ -316,6 +316,49 @@ describe("InstructorCohortView", () => {
     await waitFor(() => expect(confirmMutate).toHaveBeenCalled());
   });
 
+  it("allows manual confirmation with only Basic open and does not refetch the disabled phase", async () => {
+    const dashboardRefetch = vi.fn().mockRejectedValue(new Error("refresh failed"));
+    const basicRefetch = vi.fn().mockResolvedValue(undefined);
+    const advancedRefetch = vi.fn().mockResolvedValue(undefined);
+    useQuery.mockReturnValue({ isPending: false, data: dashboardData, refetch: dashboardRefetch });
+    phaseBoardQuery.mockImplementation(({ phase }: { phase: string }, options: { enabled?: boolean }) => ({
+      isPending: options.enabled === false,
+      isFetching: false,
+      data:
+        phase === "BASIC"
+          ? {
+              state: "COLLECTING",
+              participants: [
+                {
+                  membershipId: 1,
+                  displayName: "Teo",
+                  role: "INSTRUCTOR",
+                  marks: [{ date: "2027-01-05", slot: "AM" }],
+                },
+                {
+                  membershipId: 55,
+                  displayName: "Alice",
+                  role: "STUDENT",
+                  marks: [{ date: "2027-01-05", slot: "AM" }],
+                },
+              ],
+            }
+          : undefined,
+      refetch: phase === "BASIC" ? basicRefetch : advancedRefetch,
+    }));
+    render(<InstructorCohortView cohortId={1} />);
+    const select = await screen.findByLabelText(/Basic final date.*Review the gold set/);
+    fireEvent.change(select, { target: { value: "2027-01-05#AM" } });
+    const confirmButton = screen.getByRole("button", { name: "Confirm Basic dates" });
+    expect(confirmButton).not.toBeDisabled();
+    fireEvent.click(confirmButton);
+    await waitFor(() => expect(confirmMutate).toHaveBeenCalled());
+    expect(basicRefetch).toHaveBeenCalledTimes(1);
+    expect(advancedRefetch).not.toHaveBeenCalled();
+    expect(await screen.findByText(/dates confirmed, but the view could not refresh/)).toBeTruthy();
+    expect(screen.queryByText("Could not confirm the selected dates.")).toBeNull();
+  });
+
   it("flags the cancelled-not-replaced lesson and restores it explicitly", async () => {
     useQuery.mockReturnValue({ isPending: false, data: dashboardData, error: null, refetch: vi.fn() });
     render(<InstructorCohortView cohortId={1} />);
